@@ -107,7 +107,7 @@ export default function LoginPage() {
           <p className="mt-6 text-sm text-(--fg-muted)">
             ¿No tenés cuenta?{" "}
             <Link href="/registro" className="text-(--radar) hover:underline">
-              Pedí acceso
+              Creá una
             </Link>
           </p>
         </div>
