@@ -120,6 +120,7 @@ create table if not exists comex_importador_cuit (
   primary key (importador_id, cuit)
 );
 create index if not exists comex_importador_cuit_cuit on comex_importador_cuit (cuit);
+alter table comex_importador_cuit add column if not exists exacto boolean not null default true;
 alter table comex_importador add column if not exists cuit_candidatos integer;
 create table if not exists comex_padron_carga (
   id serial primary key,
@@ -128,6 +129,7 @@ create table if not exists comex_padron_carga (
   importadores_con_cuit integer not null,
   importadores_ambiguos integer not null
 );
+alter table comex_padron_carga add column if not exists version integer not null default 1;
 
 -- Totales por importador y mes (despachos sin contar dos veces los que traen varios productos).
 create table if not exists comex_importador_mes (

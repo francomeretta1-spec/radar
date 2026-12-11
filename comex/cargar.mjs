@@ -415,15 +415,25 @@ const URL_PADRON = "https://www.afip.gob.ar/genericos/cInscripcion/archivos/apel
 function normalizarNombre(s) {
   return s.toUpperCase().replace(/Ñ/g, "#").replace(/^\([^)]*\)\s*/, "").replace(/\s+/g, " ").trim();
 }
+// Subirlo cuando cambia la forma de cruzar nombres con el padrón: fuerza un nuevo cruce.
+const CRUCE_VERSION = 2;
+
+// Segunda llave, más tolerante: solo letras y números ("S.A." = "SA", sin espacios ni puntos).
+function compactarNombre(s) {
+  return normalizarNombre(s).replace(/[^A-Z0-9#]/g, "");
+}
 
 async function asignarCuits(db) {
   const t0 = Date.now();
   const { rows } = await db.query("select id, nombre from comex_importador");
   const porNombre = new Map();
+  const porCompacto = new Map();
   for (const r of rows) {
-    const n = normalizarNombre(r.nombre);
-    if (!porNombre.has(n)) porNombre.set(n, []);
-    porNombre.get(n).push(r.id);
+    for (const [mapa, n] of [[porNombre, normalizarNombre(r.nombre)], [porCompacto, compactarNombre(r.nombre)]]) {
+      if (!n) continue;
+      if (!mapa.has(n)) mapa.set(n, []);
+      mapa.get(n).push(r.id);
+    }
   }
   const local = process.env.COMEX_PADRON_ARCHIVO;
   const destino = local || path.join(os.tmpdir(), "comex_padron.zip");
@@ -442,12 +452,14 @@ async function asignarCuits(db) {
   for await (const linea of rl) {
     if (linea.length < 41) continue;
     registros++;
-    const ids = porNombre.get(normalizarNombre(linea.slice(11, 41)));
-    if (!ids) continue;
+    const denominacion = linea.slice(11, 41);
+    const exactos = porNombre.get(normalizarNombre(denominacion)) ?? [];
+    const parecidos = (porCompacto.get(compactarNombre(denominacion)) ?? []).filter((id) => !exactos.includes(id));
+    if (!exactos.length && !parecidos.length) continue;
     const cuit = linea.slice(0, 11);
-    for (const id of ids) {
-      candidatos.push([id, plano(cuit), plano(linea.slice(41, 43).trim()), plano(linea.slice(43, 45).trim()), plano(linea.slice(48, 49).trim())]);
-    }
+    const datos = [plano(cuit), plano(linea.slice(41, 43).trim()), plano(linea.slice(43, 45).trim()), plano(linea.slice(48, 49).trim())];
+    for (const id of exactos) candidatos.push([id, ...datos, true]);
+    for (const id of parecidos) candidatos.push([id, ...datos, false]);
   }
   if (!local) fs.rmSync(destino, { force: true });
 
@@ -455,26 +467,36 @@ async function asignarCuits(db) {
   try {
     await db.query("delete from comex_importador_cuit");
     await insertarPorLotes(db,
-      `insert into comex_importador_cuit (importador_id, cuit, imp_ganancias, imp_iva, empleador)
-       select * from unnest($1::int[], $2::text[], $3::text[], $4::text[], $5::text[]) on conflict do nothing`,
-      candidatos, (l) => [0, 1, 2, 3, 4].map((c) => l.map((f) => f[c])));
-    // Un solo candidato: se asigna. Varios: se asigna solo si uno único está activo en IVA.
+      `insert into comex_importador_cuit (importador_id, cuit, imp_ganancias, imp_iva, empleador, exacto)
+       select * from unnest($1::int[], $2::text[], $3::text[], $4::text[], $5::text[], $6::boolean[]) on conflict do nothing`,
+      candidatos, (l) => [0, 1, 2, 3, 4, 5].map((c) => l.map((f) => f[c])));
+    // Si hay coincidencias exactas de nombre, las aproximadas (sin puntos ni espacios) no cuentan.
     await db.query(
-      `with c as (
-         select importador_id, count(*) n,
-                count(*) filter (where imp_iva = 'AC') n_iva,
-                min(cuit) filter (where imp_iva = 'AC') cuit_iva, min(cuit) cuit
-         from comex_importador_cuit group by importador_id
+      `delete from comex_importador_cuit c where not c.exacto
+         and exists (select 1 from comex_importador_cuit e where e.importador_id = c.importador_id and e.exacto)`);
+    // Un solo candidato: se asigna. Varios: se ordenan por señales de actividad (IVA activo,
+    // Ganancias activo, empleador, CUIT de sociedad 30/33/34) y se asigna si el mejor es único.
+    await db.query(
+      `with p as (
+         select importador_id, cuit,
+                (case when imp_iva = 'AC' then 8 else 0 end) + (case when imp_ganancias = 'AC' then 4 else 0 end)
+                + (case when empleador = 'S' then 2 else 0 end) + (case when left(cuit, 2) in ('30','33','34') then 1 else 0 end) puntaje
+         from comex_importador_cuit
+       ), r as (
+         select importador_id, cuit, puntaje, count(*) over (partition by importador_id) n,
+                count(*) over (partition by importador_id, puntaje) empatados,
+                rank() over (partition by importador_id order by puntaje desc) pos
+         from p
        )
-       update comex_importador i set cuit_candidatos = c.n,
-              cuit = case when c.n = 1 then c.cuit when c.n_iva = 1 then c.cuit_iva else null end
-       from c where c.importador_id = i.id`);
+       update comex_importador i set cuit_candidatos = r.n,
+              cuit = case when r.n = 1 or (r.empatados = 1 and r.puntaje > 0) then r.cuit else null end
+       from r where r.importador_id = i.id and r.pos = 1`);
     await db.query("update comex_importador set cuit_candidatos = 0, cuit = null where id not in (select importador_id from comex_importador_cuit)");
     const est = await db.query(
       "select count(*) filter (where cuit is not null) con, count(*) filter (where cuit is null and cuit_candidatos > 1) amb, count(*) total from comex_importador");
     const e = est.rows[0];
-    await db.query("insert into comex_padron_carga (registros, importadores_con_cuit, importadores_ambiguos) values ($1,$2,$3)",
-      [registros, e.con, e.amb]);
+    await db.query("insert into comex_padron_carga (registros, importadores_con_cuit, importadores_ambiguos, version) values ($1,$2,$3,$4)",
+      [registros, e.con, e.amb, CRUCE_VERSION]);
     await db.query("commit");
     log(`Padrón: ${registros.toLocaleString("es-AR")} registros. Importadores con CUIT: ${Number(e.con).toLocaleString("es-AR")} de ${Number(e.total).toLocaleString("es-AR")} (${Number(e.amb).toLocaleString("es-AR")} con varios CUIT posibles) (${Math.round((Date.now() - t0) / 1000)} s)`);
   } catch (err) {
@@ -535,12 +557,34 @@ async function esquema(db) {
   const archivo = new URL("./esquema.sql", import.meta.url);
   await db.query(fs.readFileSync(archivo, "utf8"));
   await referencias(db);
+  await usuarioLectura(db);
+}
+
+// Usuario de solo lectura para RADAR: si está la variable COMEX_LECTURA_CLAVE, se crea (o se le
+// actualiza la contraseña) "radar_lectura", que solo puede leer las tablas.
+async function usuarioLectura(db) {
+  const clave = process.env.COMEX_LECTURA_CLAVE;
+  if (!clave) return;
+  if (clave.length < 16) throw new Error("COMEX_LECTURA_CLAVE tiene que tener al menos 16 caracteres");
+  const existe = await db.query("select 1 from pg_roles where rolname = 'radar_lectura'");
+  const { rows } = await db.query("select format($1, $2::text) sql", [
+    existe.rowCount ? "alter role radar_lectura with login password %L" : "create role radar_lectura with login password %L",
+    clave,
+  ]);
+  await db.query(rows[0].sql);
+  const base = (await db.query("select current_database() d")).rows[0].d;
+  await db.query(`grant connect on database "${base.replace(/"/g, '""')}" to radar_lectura`);
+  await db.query("grant usage on schema public to radar_lectura");
+  await db.query("grant select on all tables in schema public to radar_lectura");
+  await db.query("alter default privileges in schema public grant select on tables to radar_lectura");
+  log("Usuario de solo lectura radar_lectura listo");
 }
 
 // Tablas de referencia que viajan con el código (comex/datos/*.csv, codigo;texto):
 // ncm.csv → comex_ncm (descripción de cada posición), paises.csv → comex_pais.
 async function referencias(db) {
   const tablas = { "ncm.csv": ["comex_ncm", "descripcion"], "paises.csv": ["comex_pais", "nombre"] };
+  const resumen = [];
   for (const [nombre, [tabla, col]] of Object.entries(tablas)) {
     const archivo = new URL(`./datos/${nombre}`, import.meta.url);
     if (!fs.existsSync(archivo)) continue;
@@ -556,7 +600,10 @@ async function referencias(db) {
        on conflict (codigo) do update set ${col} = excluded.${col} where ${tabla}.${col} is distinct from excluded.${col}`,
       [codigos, textos]
     );
+    resumen.push(`${codigos.length.toLocaleString("es-AR")} ${nombre === "ncm.csv" ? "posiciones NCM" : "países"}`);
   }
+  const aduanas = await db.query("select count(*) n from comex_aduana");
+  log(`Tablas de referencia: ${[...resumen, `${aduanas.rows[0].n} aduanas`].join(", ")}`);
 }
 
 async function main() {
@@ -585,8 +632,10 @@ async function main() {
         const errores = await cargarMeses(db, faltan);
         await revisarRecientes(db);
         // El padrón se vuelve a cruzar si se cargó algún mes o si pasaron más de 30 días.
-        const ultimo = await db.query("select max(cargado_en) as f from comex_padron_carga");
-        const viejo = !ultimo.rows[0].f || Date.now() - new Date(ultimo.rows[0].f).getTime() > 30 * 86400 * 1000;
+        // También si la última corrida usó un criterio de cruce anterior (CRUCE_VERSION).
+        const ultimo = await db.query("select max(cargado_en) as f, max(version) as v from comex_padron_carga");
+        const viejo = !ultimo.rows[0].f || Date.now() - new Date(ultimo.rows[0].f).getTime() > 30 * 86400 * 1000
+          || Number(ultimo.rows[0].v ?? 1) < CRUCE_VERSION;
         if (viejo || faltan.length > errores) {
           try { await asignarCuits(db); } catch (e) { log(`Padrón: ERROR ${e.message}`); }
         }
