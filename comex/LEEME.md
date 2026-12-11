@@ -21,7 +21,7 @@ https://www.afip.gob.ar/operadoresComercioExterior/informacionAgregada/informaci
 - `comex_impo` y `comex_importador_mes`: resúmenes que usa la pantalla de RADAR.
 - Los ZIP originales, en la carpeta `COMEX_GUARDAR_ZIP` (en Docker, `/data/zips`).
 
-Por mes: ≈270 MB en la base con el desglose de impuestos, ≈100 MB con `COMEX_IMPUESTOS=total`
+Por mes: ≈270 MB en la base con el desglose de impuestos, ≈110 MB con `COMEX_IMPUESTOS=total`
 y ≈20 MB si el mes queda solo en resúmenes (`COMEX_DETALLE_DESDE`). Los ZIP pesan ≈150 MB por mes
 y solo se guardan si se define `COMEX_GUARDAR_ZIP`. Para 2017–hoy con todo: ≈32 GB de base.
 Cada mes tarda ≈1 minuto y usa ≈800 MB de memoria.

@@ -32,8 +32,6 @@ create table if not exists comex_impo_item (
 );
 create index if not exists comex_impo_item_periodo on comex_impo_item (periodo);
 create index if not exists comex_impo_item_importador on comex_impo_item (importador_id, periodo);
-create index if not exists comex_impo_item_ncm on comex_impo_item (ncm text_pattern_ops, periodo);
-create index if not exists comex_impo_item_destinacion on comex_impo_item (destinacion);
 
 -- Exportaciones: ARCA las publica agregadas, sin identificar a la empresa.
 create table if not exists comex_expo (
