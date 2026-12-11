@@ -4,7 +4,7 @@ import { useState } from "react";
 import { Search, ArrowLeft } from "lucide-react";
 import { Card } from "@/components/ui/card";
 import { BusquedaComex } from "@/components/comex/busqueda";
-import { Kpis, GraficoMensual, Ranking, periodoLabel, usd, numero, nombreLegible, cuitLegible, type Mes, type Monto } from "@/components/comex/comun";
+import { Kpis, GraficoMensual, Ranking, periodoLabel, usd, numero, nombreLegible, cuitLegible, DescNcm, type Mes, type Monto } from "@/components/comex/comun";
 
 type Modo = "busqueda" | "importador" | "producto";
 type Rango = "12" | "24" | "todo";
@@ -291,7 +291,7 @@ function Importador({ data, onProducto }: { data: FichaImportador; onProducto: (
                     <tr key={p.ncm + p.unidad} className="border-b border-(--border-soft)">
                       <td className="py-2">
                         <button onClick={() => onProducto(p.ncm)} className="text-(--radar) hover:underline font-mono text-xs">{p.ncm}</button>
-                        {p.descripcion && <p className="text-xs text-(--fg-muted)">{p.descripcion}</p>}
+                        <DescNcm texto={p.descripcion} className="text-xs text-(--fg-muted)" />
                       </td>
                       <td className="py-2 text-xs text-(--fg-muted)">{p.paises.slice(0, 3).join(", ")}{p.paises.length > 3 ? "…" : ""}</td>
                       <td className="py-2 text-right">{usd(p.fob)}</td>

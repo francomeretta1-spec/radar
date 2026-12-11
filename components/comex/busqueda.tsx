@@ -4,7 +4,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { Search, X, Plus, Download, Bookmark, Filter } from "lucide-react";
 import { Card } from "@/components/ui/card";
 import { Cell, Pie, PieChart, ResponsiveContainer, Tooltip } from "recharts";
-import { Kpis, GraficoMensual, MESES, periodoLabel, usd, numero, nombreLegible, cuitLegible, type Mes } from "@/components/comex/comun";
+import { Kpis, GraficoMensual, MESES, periodoLabel, usd, numero, nombreLegible, cuitLegible, DescNcm, type Mes } from "@/components/comex/comun";
 
 // Búsqueda combinada al estilo de las plataformas de comercio exterior: se suman criterios
 // (producto, importador, país, vía, aduana) y un rango de meses, y el resultado se abre en tablas.
@@ -435,7 +435,7 @@ function ResultadoVista({ res, filtros, pestana, setPestana, onAfinar, onGuardar
             { titulo: "Posición", celda: (x) => (
               <div>
                 <button onClick={() => onProducto(x.codigo)} className="text-(--radar) hover:underline font-mono text-xs">{x.codigo}</button>
-                {x.descripcion && <p className="text-xs text-(--fg-muted)">{x.descripcion}</p>}
+                <DescNcm texto={x.descripcion} className="text-xs text-(--fg-muted)" />
               </div>
             ) },
             { titulo: "Importadores", derecha: true, celda: (x) => numero(x.importadores ?? 0) },
@@ -626,7 +626,7 @@ function RegistrosVista({ filtros }: { filtros: Filtros }) {
                 <td className="py-1.5 pr-2 whitespace-nowrap">{periodoLabel(r.periodo)}</td>
                 <td className="py-1.5 pr-2 font-mono whitespace-nowrap">{r.despacho} · {r.item}<p className="font-sans text-(--fg-faint)">{r.aduana}</p></td>
                 <td className="py-1.5 pr-2">{nombreLegible(r.importador)}</td>
-                <td className="py-1.5 pr-2 font-mono">{r.ncm}{r.descripcion && <p className="font-sans text-(--fg-faint)">{r.descripcion}</p>}</td>
+                <td className="py-1.5 pr-2 font-mono">{r.ncm}<DescNcm texto={r.descripcion} className="font-sans text-(--fg-faint)" /></td>
                 <td className="py-1.5 pr-2">{r.paisOrigen}{r.paisProcedencia && r.paisProcedencia !== r.paisOrigen ? <p className="text-(--fg-faint)">vía {r.paisProcedencia}</p> : null}</td>
                 <td className="py-1.5 pr-2">{r.via}</td>
                 <td className="py-1.5 pr-2 text-right whitespace-nowrap">{numero(r.cantidad, 2)} {r.unidad}</td>

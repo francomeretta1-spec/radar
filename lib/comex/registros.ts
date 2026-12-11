@@ -41,7 +41,7 @@ export async function consultarRegistros(db: Pool, sp: URLSearchParams, { limite
 
   const registros = filas.rows.map((x) => {
     const cantidad = n(x.cantidad);
-    const kg = x.unidad === "01" ? cantidad : x.unidad === "29" ? cantidad * 1000 : null;
+    const kg = x.unidad === "01" || x.unidad === "61" ? cantidad : x.unidad === "29" ? cantidad * 1000 : x.unidad === "14" ? cantidad / 1000 : null;
     return {
       periodo: String(x.periodo),
       aduana: nombreAduana(x.aduana, x.aduana_nombre),

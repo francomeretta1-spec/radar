@@ -59,3 +59,14 @@ también trae la denominación cortada a 30 caracteres, así que se cruzan por n
 - Los nombres de países, aduanas y unidades están parcialmente cargados (los confirmados con
   los datos). El resto se muestra como código hasta completar las tablas `comex_pais`,
   `comex_aduana` y `comex_ncm` (descripción de cada posición arancelaria).
+
+## Tablas de referencia (`comex/datos/`)
+
+Se cargan solas cada vez que arranca el cargador:
+
+- `ncm.csv`: descripción de cada posición de la Nomenclatura Común del MERCOSUR, armada con el texto
+  completo (partida › subpartida › ítem) de todas las versiones de 2017 a noviembre 2026. Fuente:
+  Secretaría del MERCOSUR (SAREM), a través de github.com/silvia-mov/nomenclaturas-y-correlaciones-del-mercosur (MIT).
+- `paises.csv`: códigos de país de ARCA (tabla de países de factura electrónica, que usa los mismos códigos).
+
+Las aduanas están en `esquema.sql` (tabla SINTIA de ARCA, paisesaduanas.zip).

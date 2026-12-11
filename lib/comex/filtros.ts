@@ -48,9 +48,10 @@ export async function leerFiltros(db: Pool, sp: URLSearchParams): Promise<{ filt
 export async function posicionesPorPalabra(db: Pool, palabra: string): Promise<string[] | null> {
   const hay = await db.query("select exists (select 1 from comex_ncm) as hay");
   if (!hay.rows[0]?.hay) return null;
-  const palabras = palabra.split(/\s+/).filter((p) => p.length >= 2).slice(0, 6);
+  // Cada palabra tiene que aparecer como comienzo de palabra ("vino" encuentra "vinos" pero no "bovino").
+  const palabras = palabra.split(/\s+/).map((p) => p.replace(/[^\p{L}\p{N}]/gu, "")).filter((p) => p.length >= 2).slice(0, 6);
   if (!palabras.length) return [];
-  const cond = palabras.map((_, i) => `translate(lower(descripcion), 'áéíóúü', 'aeiouu') like '%' || translate(lower($${i + 1}), 'áéíóúü', 'aeiouu') || '%'`).join(" and ");
+  const cond = palabras.map((_, i) => `translate(lower(descripcion), 'áéíóúüñ', 'aeiouun') ~ ('\\m' || translate(lower($${i + 1}), 'áéíóúüñ', 'aeiouun'))`).join(" and ");
   const { rows } = await db.query<{ codigo: string }>(
     `select codigo from comex_ncm where ${cond} order by codigo limit 300`,
     palabras
