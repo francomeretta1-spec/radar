@@ -534,6 +534,29 @@ async function cargarMeses(db, lista) {
 async function esquema(db) {
   const archivo = new URL("./esquema.sql", import.meta.url);
   await db.query(fs.readFileSync(archivo, "utf8"));
+  await referencias(db);
+}
+
+// Tablas de referencia que viajan con el código (comex/datos/*.csv, codigo;texto):
+// ncm.csv → comex_ncm (descripción de cada posición), paises.csv → comex_pais.
+async function referencias(db) {
+  const tablas = { "ncm.csv": ["comex_ncm", "descripcion"], "paises.csv": ["comex_pais", "nombre"] };
+  for (const [nombre, [tabla, col]] of Object.entries(tablas)) {
+    const archivo = new URL(`./datos/${nombre}`, import.meta.url);
+    if (!fs.existsSync(archivo)) continue;
+    const codigos = [], textos = [];
+    for (const linea of fs.readFileSync(archivo, "utf8").split(/\r?\n/).slice(1)) {
+      const i = linea.indexOf(";");
+      if (i <= 0) continue;
+      codigos.push(linea.slice(0, i).trim());
+      textos.push(linea.slice(i + 1).trim());
+    }
+    await db.query(
+      `insert into ${tabla} (codigo, ${col}) select * from unnest($1::text[], $2::text[])
+       on conflict (codigo) do update set ${col} = excluded.${col} where ${tabla}.${col} is distinct from excluded.${col}`,
+      [codigos, textos]
+    );
+  }
 }
 
 async function main() {
