@@ -125,6 +125,9 @@ create table if not exists comex_carga (
 );
 
 -- Nombres de los códigos. Lo que no está acá se muestra como "Código N".
+alter table comex_carga add column if not exists zip_sha256 text;
+alter table comex_carga add column if not exists revisado_en timestamptz;
+
 create table if not exists comex_pais (codigo text primary key, nombre text not null);
 create table if not exists comex_aduana (codigo text primary key, nombre text not null);
 create table if not exists comex_ncm (codigo text primary key, descripcion text not null);

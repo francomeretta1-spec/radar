@@ -9,7 +9,8 @@
 //   node comex/cargar.mjs --archivo 202610.zip    desde un ZIP ya descargado
 //   node comex/cargar.mjs --padron                asigna CUIT a los importadores con el padrón de ARCA
 //   node comex/cargar.mjs --continuo              carga todos los meses que falten desde COMEX_DESDE
-//                                                 (por defecto 201702) y vuelve a revisar cada 12 horas
+//                                                 (por defecto 201702) y vuelve a revisar cada 12 horas;
+//                                                 una vez por semana recarga los últimos 3 meses si ARCA los cambió
 //
 // Variables: COMEX_DATABASE_URL (obligatoria), COMEX_GUARDAR_ZIP (carpeta donde guardar los ZIP
 // originales, opcional), COMEX_DESDE (AAAAMM, para --continuo).
@@ -19,6 +20,7 @@
 // Volver a cargar un mes lo reemplaza (no duplica).
 
 import fs from "node:fs";
+import crypto from "node:crypto";
 import os from "node:os";
 import path from "node:path";
 import readline from "node:readline";
@@ -54,12 +56,12 @@ function log(msg) {
 
 // ---------- ZIP ----------
 
-async function bajar(periodo) {
+async function bajar(periodo, forzar = false) {
   const guardar = process.env.COMEX_GUARDAR_ZIP;
   const destino = guardar
     ? path.join(guardar, `${periodo}.zip`)
     : path.join(os.tmpdir(), `comex_${periodo}.zip`);
-  if (guardar && fs.existsSync(destino) && fs.statSync(destino).size > 1000) return destino;
+  if (!forzar && guardar && fs.existsSync(destino) && fs.statSync(destino).size > 1000) return destino;
   if (guardar) fs.mkdirSync(guardar, { recursive: true });
   const res = await fetch(URL_ARCA + `${periodo}.zip`, { signal: AbortSignal.timeout(20 * 60 * 1000) });
   if (!res.ok || !res.body) throw new Error(`ARCA respondió ${res.status}`);
@@ -413,12 +415,45 @@ async function asignarCuits(db) {
   }
 }
 
+function hashArchivo(archivo) {
+  return new Promise((resolve, reject) => {
+    const h = crypto.createHash("sha256");
+    fs.createReadStream(archivo).on("data", (d) => h.update(d)).on("end", () => resolve(h.digest("hex"))).on("error", reject);
+  });
+}
+
+// ARCA puede volver a publicar meses recientes con correcciones: una vez por semana se bajan de
+// nuevo los últimos 3 meses cargados y, si el archivo cambió, se recargan.
+async function revisarRecientes(db) {
+  const { rows } = await db.query(
+    `select periodo, zip_sha256 from comex_carga
+     where periodo in (select periodo from comex_carga order by periodo desc limit 3)
+       and (revisado_en is null or revisado_en < now() - interval '7 days')
+     order by periodo`);
+  for (const r of rows) {
+    try {
+      const zip = await bajar(r.periodo, true);
+      const sha = await hashArchivo(zip);
+      if (sha !== r.zip_sha256) {
+        log(`${r.periodo}: ARCA publicó una versión distinta, se vuelve a cargar`);
+        await cargar(db, zip, r.periodo);
+        await db.query("update comex_carga set zip_sha256 = $2 where periodo = $1", [r.periodo, sha]);
+      }
+      await db.query("update comex_carga set revisado_en = now() where periodo = $1", [r.periodo]);
+      if (!process.env.COMEX_GUARDAR_ZIP) fs.rmSync(zip, { force: true });
+    } catch (e) {
+      log(`${r.periodo}: no se pudo revisar (${e.message})`);
+    }
+  }
+}
+
 async function cargarMeses(db, lista) {
   let errores = 0;
   for (const periodo of lista) {
     try {
       const zip = await bajar(periodo);
       await cargar(db, zip, periodo);
+      await db.query("update comex_carga set zip_sha256 = $2, revisado_en = now() where periodo = $1", [periodo, await hashArchivo(zip)]);
       if (!process.env.COMEX_GUARDAR_ZIP) fs.rmSync(zip, { force: true });
     } catch (e) {
       errores++;
@@ -457,6 +492,7 @@ async function main() {
         const faltan = meses(desde, mesActual()).filter((m) => !cargados.has(m));
         if (faltan.length) log(`Faltan ${faltan.length} meses: ${faltan[0]} a ${faltan[faltan.length - 1]}`);
         const errores = await cargarMeses(db, faltan);
+        await revisarRecientes(db);
         // El padrón se vuelve a cruzar si se cargó algún mes o si pasaron más de 30 días.
         const ultimo = await db.query("select max(cargado_en) as f from comex_padron_carga");
         const viejo = !ultimo.rows[0].f || Date.now() - new Date(ultimo.rows[0].f).getTime() > 30 * 86400 * 1000;
