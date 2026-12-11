@@ -22,6 +22,10 @@ export const UNIDADES: Record<string, string> = {
 export const ADUANAS: Record<string, string> = {
   "001": "Buenos Aires",
   "073": "Ezeiza",
+  "026": "Gualeguaychú",
+  "029": "Iguazú",
+  "042": "Paso de los Libres",
+  "082": "Bernardo de Irigoyen",
 };
 
 export function nombreVia(c: string) {

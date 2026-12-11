@@ -163,7 +163,15 @@ insert into comex_pais (codigo, nombre) values
   ('203','Brasil'), ('204','Canadá'), ('205','Colombia'), ('212','Estados Unidos'),
   ('225','Uruguay'), ('310','China'), ('320','Japón'), ('409','Dinamarca'),
   ('410','España'), ('411','Finlandia'), ('417','Italia'), ('426','Reino Unido'), ('429','Suecia'),
-  ('430','Suiza'), ('438','Alemania'), ('501','Australia')
+  ('430','Suiza'), ('438','Alemania'), ('501','Australia'),
+  ('286','Zona Franca Río Negro (Uruguay)'), ('289','Zona Franca Punta Pereira (Uruguay)'), ('423','Países Bajos'),
+  ('427','Rumania'), ('451','República Checa')
+on conflict (codigo) do nothing;
+
+-- Aduanas confirmadas con los números de despacho (los 3 dígitos después del año).
+insert into comex_aduana (codigo, nombre) values
+  ('001','Buenos Aires'), ('073','Ezeiza'), ('026','Gualeguaychú'), ('029','Iguazú'),
+  ('042','Paso de los Libres'), ('082','Bernardo de Irigoyen')
 on conflict (codigo) do nothing;
 
 -- Usuario de solo lectura para RADAR (cambiar la contraseña antes de correrlo):

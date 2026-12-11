@@ -86,19 +86,6 @@ function query(f: Filtros) {
   return sp.toString();
 }
 
-function descargarCsv(nombre: string, cab: string[], filas: (string | number | null)[][]) {
-  const celda = (v: string | number | null) => {
-    if (v === null) return "";
-    if (typeof v === "number") return String(Math.round(v * 100) / 100).replace(".", ",");
-    return /[;"\n]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v;
-  };
-  const texto = "﻿" + [cab, ...filas].map((f) => f.map(celda).join(";")).join("\r\n");
-  const url = URL.createObjectURL(new Blob([texto], { type: "text/csv;charset=utf-8" }));
-  const a = document.createElement("a");
-  a.href = url; a.download = nombre; a.click();
-  URL.revokeObjectURL(url);
-}
-
 const inputCls = "w-full rounded-md bg-(--surface) border border-(--border) px-3 py-2 text-sm text-(--fg) placeholder:text-(--fg-faint) focus:border-(--radar-dim) transition-colors";
 
 export function BusquedaComex({ onImportador, onProducto }: { onImportador: (id: number) => void; onProducto: (ncm: string) => void }) {
@@ -410,9 +397,14 @@ function ResultadoVista({ res, filtros, pestana, setPestana, onAfinar, onGuardar
           {periodo} · Fuente: ARCA, información agregada de comercio exterior. Montos FOB en dólares.
           {res.posicionesPorPalabra ? ` La descripción coincide con ${res.posicionesPorPalabra} posiciones.` : ""}
         </p>
-        <button onClick={onGuardar} className="flex items-center gap-1 text-xs text-(--radar) hover:underline">
-          <Bookmark size={13} /> Guardar búsqueda
-        </button>
+        <div className="flex items-center gap-4">
+          <a href={`/api/comex/excel?tipo=resumen&${query(filtros)}`} className="flex items-center gap-1 text-xs text-(--radar) hover:underline">
+            <Download size={13} /> Descargar resumen en Excel
+          </a>
+          <button onClick={onGuardar} className="flex items-center gap-1 text-xs text-(--radar) hover:underline">
+            <Bookmark size={13} /> Guardar búsqueda
+          </button>
+        </div>
       </div>
       <Kpis items={[
         { label: "FOB importado", valor: usd(t.fob) },
@@ -438,19 +430,17 @@ function ResultadoVista({ res, filtros, pestana, setPestana, onAfinar, onGuardar
         <Tabla
           total={t.fob}
           filas={res.partidas}
-          archivo="partidas"
+          excel={`/api/comex/excel?tipo=partidas&${query(filtros)}`}
           columnas={[
             { titulo: "Posición", celda: (x) => (
               <div>
                 <button onClick={() => onProducto(x.codigo)} className="text-(--radar) hover:underline font-mono text-xs">{x.codigo}</button>
                 {x.descripcion && <p className="text-xs text-(--fg-muted)">{x.descripcion}</p>}
               </div>
-            ), csv: (x) => x.codigo },
-            { titulo: "Descripción", oculta: true, celda: () => null, csv: (x) => x.descripcion },
-            { titulo: "Importadores", derecha: true, celda: (x) => numero(x.importadores ?? 0), csv: (x) => x.importadores ?? 0 },
-            { titulo: "Cantidad", derecha: true, celda: (x) => x.cantidad ? `${numero(x.cantidad, 0)} ${x.unidad ?? ""}` : "—", csv: (x) => x.cantidad },
-            { titulo: "Unidad", oculta: true, celda: () => null, csv: (x) => x.unidad },
-            { titulo: "USD por unidad", derecha: true, celda: (x) => x.precio !== null ? numero(x.precio, 2) : "—", csv: (x) => x.precio },
+            ) },
+            { titulo: "Importadores", derecha: true, celda: (x) => numero(x.importadores ?? 0) },
+            { titulo: "Cantidad", derecha: true, celda: (x) => x.cantidad ? `${numero(x.cantidad, 0)} ${x.unidad ?? ""}` : "—" },
+            { titulo: "USD por unidad", derecha: true, celda: (x) => x.precio !== null ? numero(x.precio, 2) : "—" },
           ]}
           onAfinar={(x) => onAfinar("partidas", x)}
         />
@@ -459,18 +449,17 @@ function ResultadoVista({ res, filtros, pestana, setPestana, onAfinar, onGuardar
         <Tabla
           total={t.fob}
           filas={res.importadores}
-          archivo="importadores"
+          excel={`/api/comex/excel?tipo=importadores&${query(filtros)}`}
           columnas={[
             { titulo: "Importador", celda: (x) => (
               <div>
                 <button onClick={() => onImportador(x.id)} className="text-(--radar) hover:underline text-left">{nombreLegible(x.nombre)}</button>
                 {x.cuit && <p className="text-xs text-(--fg-faint)">CUIT {cuitLegible(x.cuit)}</p>}
               </div>
-            ), csv: (x) => nombreLegible(x.nombre) },
-            { titulo: "CUIT", oculta: true, celda: () => null, csv: (x) => x.cuit },
-            { titulo: "Partidas", derecha: true, celda: (x) => numero(x.partidas), csv: (x) => x.partidas },
-            { titulo: "Ítems", derecha: true, celda: (x) => numero(x.items), csv: (x) => x.items },
-            { titulo: "Primer y último mes", derecha: true, celda: (x) => `${periodoLabel(x.desde)} – ${periodoLabel(x.hasta)}`, csv: (x) => `${x.desde}-${x.hasta}` },
+            ) },
+            { titulo: "Partidas", derecha: true, celda: (x) => numero(x.partidas) },
+            { titulo: "Ítems", derecha: true, celda: (x) => numero(x.items) },
+            { titulo: "Primer y último mes", derecha: true, celda: (x) => `${periodoLabel(x.desde)} – ${periodoLabel(x.hasta)}` },
           ]}
           onAfinar={(x) => onAfinar("importadores", x)}
         />
@@ -479,11 +468,11 @@ function ResultadoVista({ res, filtros, pestana, setPestana, onAfinar, onGuardar
         <Tabla
           total={t.fob}
           filas={pestana === "paises" ? res.paises : pestana === "vias" ? res.vias : res.aduanas}
-          archivo={pestana}
+          excel={`/api/comex/excel?tipo=${pestana}&${query(filtros)}`}
           columnas={[
-            { titulo: pestana === "paises" ? "País de origen" : pestana === "vias" ? "Vía de transporte" : "Aduana", celda: (x) => <span className="text-(--fg)">{x.nombre}</span>, csv: (x) => x.nombre },
-            ...(pestana === "paises" ? [{ titulo: "Importadores", derecha: true, celda: (x: Fila) => numero(x.importadores ?? 0), csv: (x: Fila) => x.importadores ?? 0 }] : []),
-            { titulo: "Ítems", derecha: true, celda: (x) => numero(x.items), csv: (x) => x.items },
+            { titulo: pestana === "paises" ? "País de origen" : pestana === "vias" ? "Vía de transporte" : "Aduana", celda: (x) => <span className="text-(--fg)">{x.nombre}</span> },
+            ...(pestana === "paises" ? [{ titulo: "Importadores", derecha: true, celda: (x: Fila) => numero(x.importadores ?? 0) }] : []),
+            { titulo: "Ítems", derecha: true, celda: (x) => numero(x.items) },
           ]}
           onAfinar={(x) => onAfinar(pestana, x)}
         />
@@ -497,22 +486,18 @@ function ResultadoVista({ res, filtros, pestana, setPestana, onAfinar, onGuardar
   );
 }
 
-type Columna<T> = { titulo: string; celda: (x: T) => React.ReactNode; csv: (x: T) => string | number | null; derecha?: boolean; oculta?: boolean };
+type Columna<T> = { titulo: string; celda: (x: T) => React.ReactNode; derecha?: boolean; oculta?: boolean };
 
-function Tabla<T extends Fila>({ filas, columnas, total, archivo, onAfinar }: {
-  filas: T[]; columnas: Columna<T>[]; total: number; archivo: string; onAfinar: (x: T) => void;
+function Tabla<T extends Fila>({ filas, columnas, total, excel, onAfinar }: {
+  filas: T[]; columnas: Columna<T>[]; total: number; excel: string; onAfinar: (x: T) => void;
 }) {
   const visibles = columnas.filter((c) => !c.oculta);
   const [todas, setTodas] = useState(false);
   const mostradas = todas ? filas : filas.slice(0, 25);
-  function descargar() {
-    descargarCsv(`radar-comex-${archivo}.csv`, [...columnas.map((c) => c.titulo), "Kg", "USD por kg", "FOB USD", "Participación %"],
-      filas.map((x) => [...columnas.map((c) => c.csv(x)), x.kg, x.usdKg, x.fob, total > 0 ? (x.fob / total) * 100 : null]));
-  }
   return (
     <Card>
       <div className="flex justify-end -mt-2 mb-2">
-        <button onClick={descargar} className="flex items-center gap-1 text-xs text-(--fg-muted) hover:text-(--fg)"><Download size={13} /> Descargar Excel</button>
+        <a href={excel} className="flex items-center gap-1 text-xs text-(--fg-muted) hover:text-(--fg)"><Download size={13} /> Descargar Excel</a>
       </div>
       <Torta filas={filas} total={total} />
       <div className="overflow-x-auto">
@@ -615,7 +600,7 @@ function RegistrosVista({ filtros }: { filtros: Filtros }) {
     <Card>
       <div className="flex flex-wrap items-center justify-between gap-2 -mt-2 mb-2">
         <p className="text-xs text-(--fg-muted)">{numero(data.total)} ítems de despachos{cargando ? " · actualizando…" : ""}</p>
-        <a href={`/api/comex/registros?${qs}&formato=csv`} className="flex items-center gap-1 text-xs text-(--fg-muted) hover:text-(--fg)">
+        <a href={`/api/comex/excel?tipo=detalle&${qs}`} className="flex items-center gap-1 text-xs text-(--fg-muted) hover:text-(--fg)">
           <Download size={13} /> Descargar Excel{data.total > data.maxDescarga ? ` (primeros ${numero(data.maxDescarga)})` : ""}
         </a>
       </div>
