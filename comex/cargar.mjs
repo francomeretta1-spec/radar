@@ -554,6 +554,7 @@ async function cargarMeses(db, lista) {
 }
 
 async function esquema(db) {
+  log("Preparando la base (tablas e índices; la primera vez después de una actualización puede tardar varios minutos)…");
   const archivo = new URL("./esquema.sql", import.meta.url);
   await db.query(fs.readFileSync(archivo, "utf8"));
   await referencias(db);
