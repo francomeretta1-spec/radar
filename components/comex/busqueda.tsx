@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Search, X, Plus, Download, Bookmark, Filter } from "lucide-react";
 import { Card } from "@/components/ui/card";
+import { Cell, Pie, PieChart, ResponsiveContainer, Tooltip } from "recharts";
 import { Kpis, GraficoMensual, MESES, periodoLabel, usd, numero, nombreLegible, cuitLegible, type Mes } from "@/components/comex/comun";
 
 // Búsqueda combinada al estilo de las plataformas de comercio exterior: se suman criterios
@@ -28,9 +29,9 @@ type Filtros = {
   hasta: number;
 };
 
-type Fila = { codigo: string; nombre: string; fob: number; items: number; importadores?: number };
+type Fila = { codigo: string; nombre: string; fob: number; items: number; importadores?: number; kg: number | null; usdKg: number | null };
 type Resultado = {
-  totales: { fob: number; items: number; importadores: number; partidas: number };
+  totales: { fob: number; items: number; importadores: number; partidas: number; kg: number | null; usdKg: number | null };
   porMes: Mes[];
   posicionesPorPalabra: number | null;
   partidas: (Fila & { descripcion: string | null; unidad: string | null; cantidad: number | null; precio: number | null })[];
@@ -417,7 +418,7 @@ function ResultadoVista({ res, filtros, pestana, setPestana, onAfinar, onGuardar
         { label: "FOB importado", valor: usd(t.fob) },
         { label: "Importadores", valor: numero(t.importadores) },
         { label: "Partidas", valor: numero(t.partidas) },
-        { label: "Ítems declarados", valor: numero(t.items) },
+        { label: t.kg ? "Kg · USD por kg" : "Ítems declarados", valor: t.kg ? `${numero(t.kg / 1000, 0)} t · ${numero(t.usdKg ?? 0, 2)}` : numero(t.items) },
       ]} />
       {res.porMes.length > 1 && <GraficoMensual data={res.porMes} />}
 
@@ -505,20 +506,23 @@ function Tabla<T extends Fila>({ filas, columnas, total, archivo, onAfinar }: {
   const [todas, setTodas] = useState(false);
   const mostradas = todas ? filas : filas.slice(0, 25);
   function descargar() {
-    descargarCsv(`radar-comex-${archivo}.csv`, [...columnas.map((c) => c.titulo), "FOB USD", "Participación %"],
-      filas.map((x) => [...columnas.map((c) => c.csv(x)), x.fob, total > 0 ? (x.fob / total) * 100 : null]));
+    descargarCsv(`radar-comex-${archivo}.csv`, [...columnas.map((c) => c.titulo), "Kg", "USD por kg", "FOB USD", "Participación %"],
+      filas.map((x) => [...columnas.map((c) => c.csv(x)), x.kg, x.usdKg, x.fob, total > 0 ? (x.fob / total) * 100 : null]));
   }
   return (
     <Card>
       <div className="flex justify-end -mt-2 mb-2">
         <button onClick={descargar} className="flex items-center gap-1 text-xs text-(--fg-muted) hover:text-(--fg)"><Download size={13} /> Descargar Excel</button>
       </div>
+      <Torta filas={filas} total={total} />
       <div className="overflow-x-auto">
         <table className="w-full text-sm">
           <thead>
             <tr className="text-left text-xs text-(--fg-faint) border-b border-(--border)">
               <th className="py-2 font-medium w-8">#</th>
               {visibles.map((c) => <th key={c.titulo} className={`py-2 font-medium ${c.derecha ? "text-right" : ""}`}>{c.titulo}</th>)}
+              <th className="py-2 font-medium text-right" title="Solo ítems declarados en kg o toneladas">Kg</th>
+              <th className="py-2 font-medium text-right">USD/kg</th>
               <th className="py-2 font-medium text-right">FOB</th>
               <th className="py-2 font-medium text-right">Part.</th>
               <th className="py-2 w-8" />
@@ -529,6 +533,8 @@ function Tabla<T extends Fila>({ filas, columnas, total, archivo, onAfinar }: {
               <tr key={x.codigo} className="border-b border-(--border-soft) align-top">
                 <td className="py-2 text-xs text-(--fg-faint)">{i + 1}</td>
                 {visibles.map((c) => <td key={c.titulo} className={`py-2 ${c.derecha ? "text-right text-xs" : ""}`}>{c.celda(x)}</td>)}
+                <td className="py-2 text-right text-xs">{x.kg ? numero(x.kg) : "—"}</td>
+                <td className="py-2 text-right text-xs">{x.usdKg !== null ? numero(x.usdKg, 2) : "—"}</td>
                 <td className="py-2 text-right whitespace-nowrap">{usd(x.fob)}</td>
                 <td className="py-2 text-right text-xs">{total > 0 ? `${numero((x.fob / total) * 100, 1)}%` : "—"}</td>
                 <td className="py-2 text-right">
@@ -543,6 +549,42 @@ function Tabla<T extends Fila>({ filas, columnas, total, archivo, onAfinar }: {
         <button onClick={() => setTodas(true)} className="mt-3 text-xs text-(--radar) hover:underline">Ver los {filas.length} resultados</button>
       )}
     </Card>
+  );
+}
+
+const COLORES = ["var(--radar)", "#0ea5e9", "#14b8a6", "#f59e0b", "#8b5cf6", "#94a3b8"];
+
+// Participación de los 5 primeros y "Otros", como la torta de Veritrade.
+function Torta({ filas, total }: { filas: Fila[]; total: number }) {
+  if (filas.length < 2 || total <= 0) return null;
+  const top = filas.slice(0, 5).map((x) => ({ nombre: nombreLegible(x.nombre), fob: x.fob }));
+  const resto = total - top.reduce((a, x) => a + x.fob, 0);
+  if (resto > total * 0.005) top.push({ nombre: "Otros", fob: resto });
+  return (
+    <div className="flex flex-col sm:flex-row items-center gap-4 mb-4">
+      <div className="w-40 h-40 shrink-0">
+        <ResponsiveContainer width="100%" height="100%">
+          <PieChart>
+            <Pie data={top} dataKey="fob" nameKey="nombre" innerRadius="55%" outerRadius="100%" stroke="var(--surface)" isAnimationActive={false}>
+              {top.map((_, i) => <Cell key={i} fill={COLORES[i % COLORES.length]} />)}
+            </Pie>
+            <Tooltip
+              contentStyle={{ background: "var(--surface-raised)", border: "1px solid var(--border)", borderRadius: 8, fontSize: 12 }}
+              formatter={((v: unknown) => [usd(Number(v) || 0), "FOB"]) as never}
+            />
+          </PieChart>
+        </ResponsiveContainer>
+      </div>
+      <ul className="text-xs space-y-1 min-w-0">
+        {top.map((x, i) => (
+          <li key={x.nombre} className="flex items-center gap-2">
+            <span className="w-2.5 h-2.5 rounded-sm shrink-0" style={{ background: COLORES[i % COLORES.length] }} />
+            <span className="truncate text-(--fg)">{x.nombre}</span>
+            <span className="text-(--fg-muted) whitespace-nowrap">{numero((x.fob / total) * 100, 1)}%</span>
+          </li>
+        ))}
+      </ul>
+    </div>
   );
 }
 
