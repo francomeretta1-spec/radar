@@ -67,6 +67,28 @@ create table if not exists comex_expo_total (
 );
 create index if not exists comex_expo_total_ncm on comex_expo_total (ncm text_pattern_ops, periodo);
 
+-- Importaciones agregadas, sin empresa (en algunos meses, como 2017, ARCA solo publicó esto).
+create table if not exists comex_impo_agregado (
+  periodo integer not null,
+  tipo text,
+  aduana text not null,
+  ncm text not null,
+  pais_origen text not null,
+  via text not null,
+  unidad text not null,
+  peso_neto_kg numeric,
+  fob_usd numeric(18,2),
+  declaraciones integer,
+  cantidad numeric,
+  precio_max numeric,
+  precio_min numeric,
+  precio_promedio numeric
+);
+create index if not exists comex_impo_agregado_ncm on comex_impo_agregado (ncm text_pattern_ops, periodo);
+create index if not exists comex_impo_agregado_periodo on comex_impo_agregado (periodo);
+create table if not exists comex_impo_agregado_total (like comex_expo_total);
+create index if not exists comex_impo_agregado_total_ncm on comex_impo_agregado_total (ncm text_pattern_ops, periodo);
+
 -- Importaciones resumidas por mes, importador, producto, país de origen, aduana, vía y unidad.
 create table if not exists comex_impo (
   periodo integer not null,            -- AAAAMM, ej. 202610
@@ -127,6 +149,7 @@ create table if not exists comex_carga (
 -- Nombres de los códigos. Lo que no está acá se muestra como "Código N".
 alter table comex_carga add column if not exists zip_sha256 text;
 alter table comex_carga add column if not exists revisado_en timestamptz;
+alter table comex_carga add column if not exists impo_agregado_filas integer not null default 0;
 
 create table if not exists comex_pais (codigo text primary key, nombre text not null);
 create table if not exists comex_aduana (codigo text primary key, nombre text not null);

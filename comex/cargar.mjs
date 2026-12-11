@@ -172,9 +172,10 @@ function internador() {
 }
 
 // Cada ítem de un despacho aparece una vez por impuesto pagado, en cualquier orden: se arma un registro por ítem.
-async function leerImpo(stream) {
+async function leerImpo(streams) {
   const items = new Map();
   const comun = internador();
+  for (const stream of streams) {
   let col = null;
   for await (const { p, encabezado } of renglones(stream, "ADU")) {
     if (!col) {
@@ -200,6 +201,7 @@ async function leerImpo(stream) {
     const monto = num(p[col.monto]);
     if (cod && monto !== null) r.impuestos.push(comun(cod), monto);
   }
+  }
   return [...items.values()];
 }
 
@@ -215,8 +217,9 @@ function impuestosJson(lista) {
   return JSON.stringify(o);
 }
 
-async function leerExpo(stream) {
+async function leerExpo(streams) {
   const filas = [];
+  for (const stream of streams) {
   let col = null;
   for await (const { p, encabezado } of renglones(stream, "T")) {
     if (!col) {
@@ -229,11 +232,13 @@ async function leerExpo(stream) {
     filas.push([p[col.t], p[col.adu], p[col.ncm], p[col.pais], p[col.via], p[col.un], num(p[col.peso]), num(p[col.fob]),
       parseInt(p[col.decl], 10) || 0, num(p[col.cant]), num(p[col.max]), num(p[col.min]), num(p[col.prom])]);
   }
+  }
   return filas;
 }
 
-async function leerExpoTotal(stream) {
+async function leerExpoTotal(streams) {
   const filas = [];
+  for (const stream of streams) {
   let col = null;
   for await (const { p, encabezado } of renglones(stream, "FECHA_")) {
     if (!col) {
@@ -246,6 +251,7 @@ async function leerExpoTotal(stream) {
     filas.push([p[col.ncm], p[col.un], num(p[col.peso]), num(p[col.fob]), parseInt(p[col.decl], 10) || 0,
       num(p[col.cant]), num(p[col.max]), num(p[col.min]), num(p[col.prom])]);
   }
+  }
   return filas;
 }
 
@@ -257,7 +263,7 @@ async function insertarPorLotes(db, sql, filas, aColumnas) {
   }
 }
 
-async function guardar(db, periodo, items, expo, expoTotal) {
+async function guardar(db, periodo, { items, expo, expoTotal, impoAgregado, impoTotal }) {
   const nombres = [...new Set(items.map((f) => f.importador))];
   await db.query("begin");
   try {
@@ -265,7 +271,7 @@ async function guardar(db, periodo, items, expo, expoTotal) {
     const { rows } = await db.query("select id, nombre from comex_importador where nombre = any($1::text[])", [nombres]);
     const ids = new Map(rows.map((r) => [r.nombre, r.id]));
 
-    for (const t of ["comex_impo_item", "comex_impo", "comex_importador_mes", "comex_expo", "comex_expo_total"]) {
+    for (const t of ["comex_impo_item", "comex_impo", "comex_importador_mes", "comex_expo", "comex_expo_total", "comex_impo_agregado", "comex_impo_agregado_total"]) {
       await db.query(`delete from ${t} where periodo = $1`, [periodo]);
     }
 
@@ -294,6 +300,20 @@ async function guardar(db, periodo, items, expo, expoTotal) {
          $7::numeric[], $8::numeric[], $9::numeric[])`,
       expoTotal, (l) => l[0] ? l[0].map((_, c) => l.map((f) => f[c])) : []);
 
+    await insertarPorLotes(db,
+      `insert into comex_impo_agregado (periodo, tipo, aduana, ncm, pais_origen, via, unidad, peso_neto_kg, fob_usd, declaraciones,
+         cantidad, precio_max, precio_min, precio_promedio)
+       select ${periodo}, * from unnest($1::text[], $2::text[], $3::text[], $4::text[], $5::text[], $6::text[], $7::numeric[],
+         $8::numeric[], $9::int[], $10::numeric[], $11::numeric[], $12::numeric[], $13::numeric[])`,
+      impoAgregado, (l) => l[0] ? l[0].map((_, c) => l.map((f) => f[c])) : []);
+
+    await insertarPorLotes(db,
+      `insert into comex_impo_agregado_total (periodo, ncm, unidad, peso_neto_kg, fob_usd, declaraciones, cantidad, precio_max,
+         precio_min, precio_promedio)
+       select ${periodo}, * from unnest($1::text[], $2::text[], $3::numeric[], $4::numeric[], $5::int[], $6::numeric[],
+         $7::numeric[], $8::numeric[], $9::numeric[])`,
+      impoTotal, (l) => l[0] ? l[0].map((_, c) => l.map((f) => f[c])) : []);
+
     // Resúmenes para las búsquedas de RADAR.
     await db.query(
       `insert into comex_impo (periodo, importador_id, ncm, pais_origen, aduana, via, unidad, cantidad, fob_usd, items, despachos)
@@ -310,33 +330,74 @@ async function guardar(db, periodo, items, expo, expoTotal) {
 
     const fobTotal = items.reduce((s, f) => s + f.fob, 0);
     await db.query(
-      `insert into comex_carga (periodo, filas, items, fob_usd, expo_filas) values ($1, (select count(*) from comex_impo where periodo = $1), $2, $3, $4)
+      `insert into comex_carga (periodo, filas, items, fob_usd, expo_filas, impo_agregado_filas) values ($1, (select count(*) from comex_impo where periodo = $1), $2, $3, $4, $5)
        on conflict (periodo) do update set filas = excluded.filas, items = excluded.items, fob_usd = excluded.fob_usd,
-         expo_filas = excluded.expo_filas, cargado_en = now()`,
-      [periodo, items.length, fobTotal, expo.length]);
+         expo_filas = excluded.expo_filas, impo_agregado_filas = excluded.impo_agregado_filas, cargado_en = now()`,
+      [periodo, items.length, fobTotal, expo.length, impoAgregado.length]);
     await db.query("commit");
-    return { items: items.length, fobTotal, expo: expo.length };
+    return { items: items.length, fobTotal, expo: expo.length, impoAgregado: impoAgregado.length };
   } catch (e) {
     await db.query("rollback");
     throw e;
   }
 }
 
+// Lista los archivos del ZIP. Si adentro hay otros ZIP, los abre también.
+async function archivosDelZip(zipPath, temporales) {
+  const zip = await abrirZip(zipPath);
+  const out = [];
+  for (const nombre of zip.nombres) {
+    if (nombre.endsWith("/")) continue;
+    if (/\.zip$/i.test(nombre)) {
+      const tmp = path.join(os.tmpdir(), `comex_interno_${Date.now()}_${temporales.length}.zip`);
+      await pipeline(await zip.abrir(nombre), fs.createWriteStream(tmp));
+      temporales.push(tmp);
+      out.push(...(await archivosDelZip(tmp, temporales)));
+    } else {
+      out.push({ nombre, abrir: () => zip.abrir(nombre) });
+    }
+  }
+  return out;
+}
+
 async function cargar(db, zipPath, periodoForzado) {
   const t0 = Date.now();
-  const zip = await abrirZip(zipPath);
-  const buscar = (re) => zip.nombres.find((x) => re.test(path.basename(x)));
-  const impo = buscar(/^impo_\d{6}\.lst$/i);
-  if (!impo) throw new Error("el ZIP no tiene archivo impo_AAAAMM.lst");
-  const periodo = periodoForzado ?? Number(path.basename(impo).match(/(\d{6})/)[1]);
-  const expoNombre = buscar(/^expo_agregado_\d{6}\.lst$/i);
-  const totalNombre = buscar(/^total_expo_agregado_\d{6}\.lst$/i);
+  const temporales = [];
+  try {
+    const archivos = await archivosDelZip(zipPath, temporales);
+    const base = (a) => path.basename(a.nombre).toLowerCase();
+    const tipo = (a) => {
+      const b = base(a);
+      if (b.includes("total") && b.includes("impo")) return "impoTotal";
+      if (b.includes("total") && b.includes("expo")) return "expoTotal";
+      if (b.includes("impo") && b.includes("agregado")) return "impoAgregado";
+      if (b.includes("expo")) return "expo";
+      if (b.includes("impo")) return "impo";
+      return "otro";
+    };
+    const de = (t) => archivos.filter((a) => tipo(a) === t);
+    if (!de("impo").length && !de("impoAgregado").length) {
+      throw new Error(`el ZIP no tiene archivos de importaciones. Trae: ${archivos.map((a) => a.nombre).join(", ").slice(0, 300) || "(nada)"}`);
+    }
+    const primero = [...de("impo"), ...de("impoAgregado")][0];
+    const m = path.basename(primero.nombre).match(/(\d{4})_?(\d{2})/);
+    const periodo = periodoForzado ?? (m ? Number(m[1] + m[2]) : null);
+    if (!periodo) throw new Error("no se pudo saber el mes del archivo");
 
-  const items = await leerImpo(await zip.abrir(impo));
-  const expo = expoNombre ? await leerExpo(await zip.abrir(expoNombre)) : [];
-  const expoTotal = totalNombre ? await leerExpoTotal(await zip.abrir(totalNombre)) : [];
-  const r = await guardar(db, periodo, items, expo, expoTotal);
-  log(`${periodo}: ${r.items.toLocaleString("es-AR")} ítems importados (USD ${Math.round(r.fobTotal).toLocaleString("es-AR")} FOB), ${r.expo.toLocaleString("es-AR")} filas de exportación (${Math.round((Date.now() - t0) / 1000)} s)`);
+    const abrirTodos = async (lista) => { const out = []; for (const a of lista) out.push(await a.abrir()); return out; };
+    const datos = {
+      items: await leerImpo(await abrirTodos(de("impo"))),
+      expo: await leerExpo(await abrirTodos(de("expo"))),
+      expoTotal: await leerExpoTotal(await abrirTodos(de("expoTotal"))),
+      impoAgregado: await leerExpo(await abrirTodos(de("impoAgregado"))),
+      impoTotal: await leerExpoTotal(await abrirTodos(de("impoTotal"))),
+    };
+    const r = await guardar(db, periodo, datos);
+    const detalle = r.items ? `${r.items.toLocaleString("es-AR")} ítems importados con importador (USD ${Math.round(r.fobTotal).toLocaleString("es-AR")} FOB)` : "sin detalle por importador (ARCA solo publicó agregados)";
+    log(`${periodo}: ${detalle}, ${r.impoAgregado.toLocaleString("es-AR")} filas de importación agregada, ${r.expo.toLocaleString("es-AR")} filas de exportación (${Math.round((Date.now() - t0) / 1000)} s)`);
+  } finally {
+    for (const t of temporales) fs.rmSync(t, { force: true });
+  }
 }
 
 // ---------- CUIT de los importadores ----------
