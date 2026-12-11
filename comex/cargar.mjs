@@ -607,12 +607,69 @@ async function referencias(db) {
   log(`Tablas de referencia: ${[...resumen, `${aduanas.rows[0].n} aduanas`].join(", ")}`);
 }
 
+// Conexión con candado: si quedó otro cargador corriendo (por ejemplo, el de una implementación
+// anterior que la base todavía no cortó), este espera en vez de chocar con él.
+async function conectar(url) {
+  const db = new pg.Client({ connectionString: url });
+  await db.connect();
+  // Que la base corte sola el trabajo de un cargador que se apagó (PostgreSQL 14 o más nuevo).
+  await db.query("set client_connection_check_interval = '10s'").catch(() => {});
+  const libre = await db.query("select pg_try_advisory_lock($1) ok", [CANDADO]);
+  if (!libre.rows[0].ok) {
+    log("Hay otro cargador trabajando en la base; espero a que termine…");
+    await db.query("select pg_advisory_lock($1)", [CANDADO]);
+  }
+  return db;
+}
+const CANDADO = 727001;
+
+async function continuo(db) {
+  const desde = Number(process.env.COMEX_DESDE || 201702);
+  for (;;) {
+    const { rows } = await db.query("select periodo from comex_carga");
+    const cargados = new Set(rows.map((r) => Number(r.periodo)));
+    const faltan = meses(desde, mesActual()).filter((m) => !cargados.has(m));
+    if (faltan.length) log(`Faltan ${faltan.length} meses: ${faltan[0]} a ${faltan[faltan.length - 1]}`);
+    const errores = await cargarMeses(db, faltan);
+    await revisarRecientes(db);
+    // El padrón se vuelve a cruzar si se cargó algún mes o si pasaron más de 30 días.
+    // También si la última corrida usó un criterio de cruce anterior (CRUCE_VERSION).
+    const ultimo = await db.query("select max(cargado_en) as f, max(version) as v from comex_padron_carga");
+    const viejo = !ultimo.rows[0].f || Date.now() - new Date(ultimo.rows[0].f).getTime() > 30 * 86400 * 1000
+      || Number(ultimo.rows[0].v ?? 1) < CRUCE_VERSION;
+    if (viejo || faltan.length > errores) {
+      try { await asignarCuits(db); } catch (e) { log(`Padrón: ERROR ${e.message}`); }
+    }
+    // El mes en curso nunca está publicado; más de un error indica un problema real.
+    const horas = errores > 1 ? 1 : 12;
+    log(errores > 1 ? `Quedaron ${errores} meses sin cargar. Reintento en 1 hora.` : "Al día. Próxima revisión en 12 horas.");
+    await new Promise((r) => setTimeout(r, horas * 3600 * 1000));
+  }
+}
+
 async function main() {
   const args = process.argv.slice(2);
   const url = process.env.COMEX_DATABASE_URL;
   if (!url) throw new Error("Falta la variable COMEX_DATABASE_URL");
-  const db = new pg.Client({ connectionString: url });
-  await db.connect();
+
+  // Modo servicio: nunca se apaga por un error; lo anota y vuelve a intentar a los 5 minutos.
+  if (args[0] === "--continuo") {
+    for (;;) {
+      let db = null;
+      try {
+        db = await conectar(url);
+        await esquema(db);
+        await continuo(db);
+      } catch (e) {
+        log(`ERROR: ${e.message}. Reintento en 5 minutos.`);
+      } finally {
+        await db?.end().catch(() => {});
+      }
+      await new Promise((r) => setTimeout(r, 5 * 60 * 1000));
+    }
+  }
+
+  const db = await conectar(url);
   try {
     await esquema(db);
     if (args[0] === "--archivo") {
@@ -622,29 +679,6 @@ async function main() {
     if (args[0] === "--padron") {
       await asignarCuits(db);
       return;
-    }
-    if (args[0] === "--continuo") {
-      const desde = Number(process.env.COMEX_DESDE || 201702);
-      for (;;) {
-        const { rows } = await db.query("select periodo from comex_carga");
-        const cargados = new Set(rows.map((r) => Number(r.periodo)));
-        const faltan = meses(desde, mesActual()).filter((m) => !cargados.has(m));
-        if (faltan.length) log(`Faltan ${faltan.length} meses: ${faltan[0]} a ${faltan[faltan.length - 1]}`);
-        const errores = await cargarMeses(db, faltan);
-        await revisarRecientes(db);
-        // El padrón se vuelve a cruzar si se cargó algún mes o si pasaron más de 30 días.
-        // También si la última corrida usó un criterio de cruce anterior (CRUCE_VERSION).
-        const ultimo = await db.query("select max(cargado_en) as f, max(version) as v from comex_padron_carga");
-        const viejo = !ultimo.rows[0].f || Date.now() - new Date(ultimo.rows[0].f).getTime() > 30 * 86400 * 1000
-          || Number(ultimo.rows[0].v ?? 1) < CRUCE_VERSION;
-        if (viejo || faltan.length > errores) {
-          try { await asignarCuits(db); } catch (e) { log(`Padrón: ERROR ${e.message}`); }
-        }
-        // El mes en curso nunca está publicado; más de un error indica un problema real.
-        const horas = errores > 1 ? 1 : 12;
-        log(errores > 1 ? `Quedaron ${errores} meses sin cargar. Reintento en 1 hora.` : "Al día. Próxima revisión en 12 horas.");
-        await new Promise((r) => setTimeout(r, horas * 3600 * 1000));
-      }
     }
     const desde = Number(args[0]);
     const hasta = Number(args[1] ?? args[0]);
@@ -658,6 +692,6 @@ async function main() {
 }
 
 main().catch((e) => {
-  console.error(e.message);
+  log(`ERROR: ${e.message}`);
   process.exit(1);
 });
