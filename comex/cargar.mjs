@@ -382,9 +382,13 @@ async function cargar(db, zipPath, periodoForzado) {
     const primero = [...de("impo"), ...de("impoAgregado")][0];
     // El mes sale del nombre: "impo_201901", "impo_2018_201901" (último AAAAMM) o "impo_agregado_2017_12".
     const nombreBase = path.basename(primero.nombre);
-    const seis = nombreBase.match(/\d{6}/g);
-    const conGuion = nombreBase.match(/(\d{4})_(\d{2})(?!\d)/);
-    const periodo = periodoForzado ?? (seis ? Number(seis[seis.length - 1]) : conGuion ? Number(conGuion[1] + conGuion[2]) : null);
+    // Con --archivo, primero manda el nombre del ZIP ("201804.zip"): ARCA a veces nombra mal los de adentro
+    // (el ZIP de 201804 trae "impo_agregado_2017_4.lst", el de 201809 "..._2018_0918.lst").
+    const mesValido = (t) => { const v = Number(t); return v >= 201001 && v <= 209912 && v % 100 >= 1 && v % 100 <= 12 ? v : null; };
+    const deZip = (path.basename(zipPath).match(/\d{6}/g) ?? []).map(mesValido).filter(Boolean).pop() ?? null;
+    const seis = (nombreBase.match(/\d{6}/g) ?? []).map(mesValido).filter(Boolean);
+    const conGuion = nombreBase.match(/(20\d{2})_(\d{2})(?!\d)/) ?? nombreBase.match(/(20\d{2})_(\d{2})/);
+    const periodo = periodoForzado ?? deZip ?? (seis.length ? seis[seis.length - 1] : conGuion ? Number(conGuion[1] + conGuion[2]) : null);
     if (!periodo) throw new Error("no se pudo saber el mes del archivo");
 
     const abrirTodos = async (lista) => { const out = []; for (const a of lista) out.push(await a.abrir()); return out; };
