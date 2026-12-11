@@ -41,6 +41,15 @@ Cada mes tarda ≈1 minuto y usa ≈800 MB de memoria.
 
 Para correrlo a mano: `cd comex && npm ci && COMEX_DATABASE_URL=... node cargar.mjs 201702 202611`.
 
+## CUIT de cada importador
+
+ARCA publica el importador sin CUIT, con el nombre cortado a 30 caracteres. El padrón de ARCA
+(`apellidoNombreDenominacion.zip`, https://www.arca.gob.ar/genericos/cInscripcion/archivoCompleto.asp)
+también trae la denominación cortada a 30 caracteres, así que se cruzan por nombre exacto.
+`node cargar.mjs --padron` lo hace (en modo continuo corre solo después de cargar meses o cada 30 días):
+- `comex_importador_cuit`: todos los CUIT posibles de cada importador.
+- `comex_importador.cuit`: se completa si hay un solo candidato, o si entre varios uno solo está activo en IVA.
+
 ## Datos a tener en cuenta
 
 - ARCA publica el nombre del importador cortado a 30 letras y sin CUIT. La Ñ viene como `#`.

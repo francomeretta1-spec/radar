@@ -7,6 +7,7 @@
 //   node comex/cargar.mjs 202610                  un mes (lo baja de ARCA)
 //   node comex/cargar.mjs 201702 202611           un rango de meses
 //   node comex/cargar.mjs --archivo 202610.zip    desde un ZIP ya descargado
+//   node comex/cargar.mjs --padron                asigna CUIT a los importadores con el padrón de ARCA
 //   node comex/cargar.mjs --continuo              carga todos los meses que falten desde COMEX_DESDE
 //                                                 (por defecto 201702) y vuelve a revisar cada 12 horas
 //
@@ -336,6 +337,82 @@ async function cargar(db, zipPath, periodoForzado) {
   log(`${periodo}: ${r.items.toLocaleString("es-AR")} ítems importados (USD ${Math.round(r.fobTotal).toLocaleString("es-AR")} FOB), ${r.expo.toLocaleString("es-AR")} filas de exportación (${Math.round((Date.now() - t0) / 1000)} s)`);
 }
 
+// ---------- CUIT de los importadores ----------
+
+const URL_PADRON = "https://www.afip.gob.ar/genericos/cInscripcion/archivos/apellidoNombreDenominacion.zip";
+
+// Deja el nombre comparable: mayúsculas, Ñ como #, sin prefijos entre paréntesis ni espacios repetidos.
+function normalizarNombre(s) {
+  return s.toUpperCase().replace(/Ñ/g, "#").replace(/^\([^)]*\)\s*/, "").replace(/\s+/g, " ").trim();
+}
+
+async function asignarCuits(db) {
+  const t0 = Date.now();
+  const { rows } = await db.query("select id, nombre from comex_importador");
+  const porNombre = new Map();
+  for (const r of rows) {
+    const n = normalizarNombre(r.nombre);
+    if (!porNombre.has(n)) porNombre.set(n, []);
+    porNombre.get(n).push(r.id);
+  }
+  const local = process.env.COMEX_PADRON_ARCHIVO;
+  const destino = local || path.join(os.tmpdir(), "comex_padron.zip");
+  if (!local) {
+    const res = await fetch(URL_PADRON, { signal: AbortSignal.timeout(30 * 60 * 1000) });
+    if (!res.ok || !res.body) throw new Error(`ARCA respondió ${res.status} al bajar el padrón`);
+    await pipeline(Readable.fromWeb(res.body), fs.createWriteStream(destino));
+  }
+  const zip = await abrirZip(destino);
+  const archivo = zip.nombres.find((n) => !n.endsWith("/"));
+  if (!archivo) throw new Error("el ZIP del padrón está vacío");
+
+  const candidatos = [];
+  let registros = 0;
+  const rl = readline.createInterface({ input: (await zip.abrir(archivo)).setEncoding("latin1"), crlfDelay: Infinity });
+  for await (const linea of rl) {
+    if (linea.length < 41) continue;
+    registros++;
+    const ids = porNombre.get(normalizarNombre(linea.slice(11, 41)));
+    if (!ids) continue;
+    const cuit = linea.slice(0, 11);
+    for (const id of ids) {
+      candidatos.push([id, plano(cuit), plano(linea.slice(41, 43).trim()), plano(linea.slice(43, 45).trim()), plano(linea.slice(48, 49).trim())]);
+    }
+  }
+  if (!local) fs.rmSync(destino, { force: true });
+
+  await db.query("begin");
+  try {
+    await db.query("delete from comex_importador_cuit");
+    await insertarPorLotes(db,
+      `insert into comex_importador_cuit (importador_id, cuit, imp_ganancias, imp_iva, empleador)
+       select * from unnest($1::int[], $2::text[], $3::text[], $4::text[], $5::text[]) on conflict do nothing`,
+      candidatos, (l) => [0, 1, 2, 3, 4].map((c) => l.map((f) => f[c])));
+    // Un solo candidato: se asigna. Varios: se asigna solo si uno único está activo en IVA.
+    await db.query(
+      `with c as (
+         select importador_id, count(*) n,
+                count(*) filter (where imp_iva = 'AC') n_iva,
+                min(cuit) filter (where imp_iva = 'AC') cuit_iva, min(cuit) cuit
+         from comex_importador_cuit group by importador_id
+       )
+       update comex_importador i set cuit_candidatos = c.n,
+              cuit = case when c.n = 1 then c.cuit when c.n_iva = 1 then c.cuit_iva else null end
+       from c where c.importador_id = i.id`);
+    await db.query("update comex_importador set cuit_candidatos = 0, cuit = null where id not in (select importador_id from comex_importador_cuit)");
+    const est = await db.query(
+      "select count(*) filter (where cuit is not null) con, count(*) filter (where cuit is null and cuit_candidatos > 1) amb, count(*) total from comex_importador");
+    const e = est.rows[0];
+    await db.query("insert into comex_padron_carga (registros, importadores_con_cuit, importadores_ambiguos) values ($1,$2,$3)",
+      [registros, e.con, e.amb]);
+    await db.query("commit");
+    log(`Padrón: ${registros.toLocaleString("es-AR")} registros. Importadores con CUIT: ${Number(e.con).toLocaleString("es-AR")} de ${Number(e.total).toLocaleString("es-AR")} (${Number(e.amb).toLocaleString("es-AR")} con varios CUIT posibles) (${Math.round((Date.now() - t0) / 1000)} s)`);
+  } catch (err) {
+    await db.query("rollback");
+    throw err;
+  }
+}
+
 async function cargarMeses(db, lista) {
   let errores = 0;
   for (const periodo of lista) {
@@ -368,6 +445,10 @@ async function main() {
       for (const a of args.slice(1)) await cargar(db, a);
       return;
     }
+    if (args[0] === "--padron") {
+      await asignarCuits(db);
+      return;
+    }
     if (args[0] === "--continuo") {
       const desde = Number(process.env.COMEX_DESDE || 201702);
       for (;;) {
@@ -376,6 +457,12 @@ async function main() {
         const faltan = meses(desde, mesActual()).filter((m) => !cargados.has(m));
         if (faltan.length) log(`Faltan ${faltan.length} meses: ${faltan[0]} a ${faltan[faltan.length - 1]}`);
         const errores = await cargarMeses(db, faltan);
+        // El padrón se vuelve a cruzar si se cargó algún mes o si pasaron más de 30 días.
+        const ultimo = await db.query("select max(cargado_en) as f from comex_padron_carga");
+        const viejo = !ultimo.rows[0].f || Date.now() - new Date(ultimo.rows[0].f).getTime() > 30 * 86400 * 1000;
+        if (viejo || faltan.length > errores) {
+          try { await asignarCuits(db); } catch (e) { log(`Padrón: ERROR ${e.message}`); }
+        }
         // El mes en curso nunca está publicado; más de un error indica un problema real.
         const horas = errores > 1 ? 1 : 12;
         log(errores > 1 ? `Quedaron ${errores} meses sin cargar. Reintento en 1 hora.` : "Al día. Próxima revisión en 12 horas.");

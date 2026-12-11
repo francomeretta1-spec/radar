@@ -85,6 +85,26 @@ create index if not exists comex_impo_importador on comex_impo (importador_id, p
 create index if not exists comex_impo_ncm on comex_impo (ncm text_pattern_ops, periodo);
 create index if not exists comex_impo_periodo on comex_impo (periodo);
 
+-- Posibles CUIT de cada importador, cruzando su nombre con el padrón de ARCA
+-- (la denominación del padrón también tiene 30 caracteres).
+create table if not exists comex_importador_cuit (
+  importador_id integer not null references comex_importador(id),
+  cuit text not null,
+  imp_ganancias text,
+  imp_iva text,
+  empleador text,
+  primary key (importador_id, cuit)
+);
+create index if not exists comex_importador_cuit_cuit on comex_importador_cuit (cuit);
+alter table comex_importador add column if not exists cuit_candidatos integer;
+create table if not exists comex_padron_carga (
+  id serial primary key,
+  cargado_en timestamptz not null default now(),
+  registros integer not null,
+  importadores_con_cuit integer not null,
+  importadores_ambiguos integer not null
+);
+
 -- Totales por importador y mes (despachos sin contar dos veces los que traen varios productos).
 create table if not exists comex_importador_mes (
   periodo integer not null,

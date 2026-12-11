@@ -14,7 +14,7 @@ type Monto = { nombre: string; fob: number };
 
 type ListaImportadores = {
   rango: RangoInfo;
-  resultados: { id: number; nombre: string; fob: number; despachos: number; desde: number | null; hasta: number | null }[];
+  resultados: { id: number; nombre: string; cuit: string | null; fob: number; despachos: number; desde: number | null; hasta: number | null }[];
 };
 
 type FichaImportador = {
@@ -68,6 +68,10 @@ function numero(v: number, dec = 0) {
 // ARCA publica la Ñ como #.
 function nombreLegible(n: string) {
   return n.replace(/#/g, "Ñ");
+}
+
+function cuitLegible(c: string) {
+  return `${c.slice(0, 2)}-${c.slice(2, 10)}-${c.slice(10)}`;
 }
 
 const RANGOS: { valor: Rango; label: string }[] = [
@@ -172,7 +176,7 @@ export function ComexExplorer() {
         <input
           value={texto}
           onChange={(e) => setTexto(e.target.value)}
-          placeholder={modo === "importador" ? "Nombre de la empresa, ej. Papelera San Andrés" : "Posición arancelaria, ej. 4703 o 4703.29.00"}
+          placeholder={modo === "importador" ? "Nombre o CUIT de la empresa, ej. Papelera San Andrés" : "Posición arancelaria, ej. 4703 o 4703.29.00"}
           aria-label={modo === "importador" ? "Nombre del importador" : "Posición arancelaria"}
           className="flex-1 rounded-md bg-(--surface) border border-(--border) px-4 py-3 text-base text-(--fg) placeholder:text-(--fg-faint) focus:border-(--radar-dim) transition-colors"
         />
@@ -245,7 +249,10 @@ function Lista({ data, onAbrir }: { data: ListaImportadores; onAbrir: (id: numbe
         <tbody>
           {data.resultados.map((r) => (
             <tr key={r.id} className="border-b border-(--border-soft) hover:bg-(--surface-raised) cursor-pointer" onClick={() => onAbrir(r.id)}>
-              <td className="py-2 text-(--radar)">{nombreLegible(r.nombre)}</td>
+              <td className="py-2 text-(--radar)">
+                {nombreLegible(r.nombre)}
+                {r.cuit && <span className="ml-2 text-xs text-(--fg-faint)">CUIT {cuitLegible(r.cuit)}</span>}
+              </td>
               <td className="py-2 text-right">{r.fob > 0 ? usd(r.fob) : "—"}</td>
               <td className="py-2 text-right">{r.despachos > 0 ? numero(r.despachos) : "—"}</td>
             </tr>
@@ -316,6 +323,7 @@ function Importador({ data, onProducto }: { data: FichaImportador; onProducto: (
     <>
       <div>
         <h2 className="font-display text-xl font-semibold text-(--fg)">{nombreLegible(data.importador.nombre)}</h2>
+        {data.importador.cuit && <p className="text-sm text-(--fg-muted)">CUIT {cuitLegible(data.importador.cuit)} (según el padrón de ARCA)</p>}
         <RangoTexto r={data.rango} />
       </div>
       {t.fob === 0 ? (
