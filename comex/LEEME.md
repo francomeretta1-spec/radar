@@ -12,21 +12,31 @@ https://www.afip.gob.ar/operadoresComercioExterior/informacionAgregada/informaci
    aduana, vía y unidad (≈170.000 filas y ≈20 MB por mes). Tarda menos de un minuto por mes.
 2. RADAR (Vercel) consulta esa base con la variable `COMEX_DATABASE_URL`.
 
-## Puesta en marcha en el VPS
+## Qué se guarda
 
-1. Crear una base Postgres para comex (en EasyPanel, un servicio Postgres nuevo) y exponer su
-   puerto para que Vercel pueda conectarse. Usar una contraseña fuerte.
-2. Crear las tablas: `psql "$COMEX_DATABASE_URL" -f comex/esquema.sql`
-3. Crear el usuario de solo lectura para RADAR (al final de `esquema.sql`).
-4. Cargar la historia (desde una máquina con Node 22 y acceso a la base; puede ser el VPS):
-   ```
-   npm ci
-   COMEX_DATABASE_URL=postgres://usuario:clave@host:puerto/comex node comex/cargar.mjs 201702 202611
-   ```
-   Un mes con error no frena los demás; se puede volver a cargar solo ese mes.
-5. Todos los meses (ARCA publica a principio de mes), cargar el mes anterior, por ejemplo con
-   un cron: `node comex/cargar.mjs 202612`.
-6. En Vercel, agregar `COMEX_DATABASE_URL` con el usuario de solo lectura y volver a desplegar.
+- `comex_impo_item`: cada ítem de cada despacho de importación (aduana, despacho, ítem, importador,
+  vía, unidad, cantidad, FOB del ítem, FOB total del despacho y su moneda, país de origen y de
+  procedencia, posición NCM e impuestos pagados en `impuestos` como `{"código": monto}`).
+- `comex_expo` y `comex_expo_total`: exportaciones agregadas (sin empresa), tal como las publica ARCA.
+- `comex_impo` y `comex_importador_mes`: resúmenes que usa la pantalla de RADAR.
+- Los ZIP originales, en la carpeta `COMEX_GUARDAR_ZIP` (en Docker, `/data/zips`).
+
+Por mes: ≈270 MB en la base y ≈150 MB de ZIP. Para 2017–hoy: ≈32 GB de base y ≈18 GB de ZIP.
+Cada mes tarda ≈1 minuto y usa ≈800 MB de memoria.
+
+## Puesta en marcha en el VPS (EasyPanel)
+
+1. Servicio **Postgres** nuevo (`comex-db`). Contraseña fuerte, no compartirla.
+2. Servicio **App** nuevo (`comex-carga`) desde este repo de GitHub, rama `main`, con
+   Dockerfile `comex/Dockerfile`. Variables:
+   - `COMEX_DATABASE_URL` = la "Internal connection URL" de `comex-db`
+   Montar un volumen en `/data` para guardar los ZIP. No necesita dominio ni puerto.
+3. Al arrancar crea las tablas y carga todos los meses que falten desde 02/2017 (unas 2 a 3 horas
+   la primera vez). Después revisa cada 12 horas y carga los meses nuevos. El avance se ve en los logs.
+4. Para RADAR en Vercel: exponer el puerto de `comex-db`, crear el usuario de solo lectura (al final
+   de `esquema.sql`) y cargar `COMEX_DATABASE_URL` en Vercel con ese usuario.
+
+Para correrlo a mano: `cd comex && npm ci && COMEX_DATABASE_URL=... node cargar.mjs 201702 202611`.
 
 ## Datos a tener en cuenta
 

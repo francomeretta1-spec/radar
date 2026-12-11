@@ -1,19 +1,24 @@
 #!/usr/bin/env node
-// Carga las importaciones mensuales de ARCA ("Información agregada de comercio exterior")
-// en la base Postgres de comex.
+// Carga los datos de comercio exterior que publica ARCA ("Información agregada de comercio exterior")
+// en la base Postgres de comex: el detalle de cada ítem importado (con sus impuestos), las
+// exportaciones agregadas y los resúmenes que usa RADAR.
 //
 // Uso:
-//   COMEX_DATABASE_URL=postgres://... node comex/cargar.mjs 202610            (un mes, lo baja de ARCA)
-//   COMEX_DATABASE_URL=postgres://... node comex/cargar.mjs 201702 202611     (un rango de meses)
-//   COMEX_DATABASE_URL=postgres://... node comex/cargar.mjs --archivo 202610.zip
+//   node comex/cargar.mjs 202610                  un mes (lo baja de ARCA)
+//   node comex/cargar.mjs 201702 202611           un rango de meses
+//   node comex/cargar.mjs --archivo 202610.zip    desde un ZIP ya descargado
+//   node comex/cargar.mjs --continuo              carga todos los meses que falten desde COMEX_DESDE
+//                                                 (por defecto 201702) y vuelve a revisar cada 12 horas
 //
+// Variables: COMEX_DATABASE_URL (obligatoria), COMEX_GUARDAR_ZIP (carpeta donde guardar los ZIP
+// originales, opcional), COMEX_DESDE (AAAAMM, para --continuo).
 // Volver a cargar un mes lo reemplaza (no duplica).
 
 import fs from "node:fs";
-import { spawn } from "node:child_process";
 import os from "node:os";
 import path from "node:path";
 import readline from "node:readline";
+import { spawn } from "node:child_process";
 import { pipeline } from "node:stream/promises";
 import { Readable } from "node:stream";
 import yauzl from "yauzl";
@@ -21,6 +26,7 @@ import pg from "pg";
 
 const URL_ARCA =
   "https://www.afip.gob.ar/operadoresComercioExterior/informacionAgregada/download.aspx?filename=";
+const LOTE = 5000;
 
 function meses(desde, hasta) {
   const out = [];
@@ -33,160 +39,310 @@ function meses(desde, hasta) {
   return out;
 }
 
+function mesActual() {
+  const d = new Date();
+  return d.getFullYear() * 100 + d.getMonth() + 1;
+}
+
+function log(msg) {
+  console.log(`[${new Date().toISOString().slice(0, 19).replace("T", " ")}] ${msg}`);
+}
+
+// ---------- ZIP ----------
+
 async function bajar(periodo) {
-  const destino = path.join(os.tmpdir(), `comex_${periodo}.zip`);
-  const res = await fetch(URL_ARCA + `${periodo}.zip`);
-  if (!res.ok || !res.body) throw new Error(`ARCA respondió ${res.status} para ${periodo}`);
-  await pipeline(Readable.fromWeb(res.body), fs.createWriteStream(destino));
+  const guardar = process.env.COMEX_GUARDAR_ZIP;
+  const destino = guardar
+    ? path.join(guardar, `${periodo}.zip`)
+    : path.join(os.tmpdir(), `comex_${periodo}.zip`);
+  if (guardar && fs.existsSync(destino) && fs.statSync(destino).size > 1000) return destino;
+  if (guardar) fs.mkdirSync(guardar, { recursive: true });
+  const res = await fetch(URL_ARCA + `${periodo}.zip`, { signal: AbortSignal.timeout(20 * 60 * 1000) });
+  if (!res.ok || !res.body) throw new Error(`ARCA respondió ${res.status}`);
+  const tmp = destino + ".parcial";
+  await pipeline(Readable.fromWeb(res.body), fs.createWriteStream(tmp));
   const firma = Buffer.alloc(2);
-  const fd = fs.openSync(destino, "r");
+  const fd = fs.openSync(tmp, "r");
   fs.readSync(fd, firma, 0, 2, 0);
   fs.closeSync(fd);
-  if (firma.toString() !== "PK") throw new Error(`Lo que bajó para ${periodo} no es un ZIP (¿mes no publicado?)`);
+  if (firma.toString() !== "PK") {
+    fs.rmSync(tmp, { force: true });
+    throw new Error("lo que bajó no es un ZIP (¿mes todavía no publicado?)");
+  }
+  fs.renameSync(tmp, destino);
   return destino;
 }
 
-function abrirImpo(zipPath) {
+function listarZip(zipPath) {
   return new Promise((resolve, reject) => {
     yauzl.open(zipPath, { lazyEntries: true }, (err, zip) => {
       if (err) return reject(err);
-      zip.on("entry", (e) => {
-        if (/^impo_\d{6}\.lst$/i.test(path.basename(e.fileName))) {
-          zip.openReadStream(e, (err2, stream) => (err2 ? reject(err2) : resolve({ stream, nombre: e.fileName })));
-        } else zip.readEntry();
-      });
-      zip.on("end", () => reject(new Error("El ZIP no tiene archivo impo_AAAAMM.lst")));
+      const nombres = [];
+      zip.on("entry", (e) => { nombres.push(e.fileName); zip.readEntry(); });
+      zip.on("end", () => { zip.close(); resolve(nombres); });
+      zip.on("error", reject);
       zip.readEntry();
     });
   });
 }
 
-const num = (s) => {
-  const n = parseFloat(s);
-  return Number.isFinite(n) ? n : 0;
-};
-
-// Lee el archivo de importaciones y lo resume. Cada ítem de un despacho aparece una vez por
-// impuesto pagado, así que se cuenta una sola vez por (despacho, ítem).
-async function resumir(stream) {
-  const rl = readline.createInterface({ input: stream.setEncoding("latin1"), crlfDelay: Infinity });
-  let col = null;
-  const vistos = new Set();
-  const grupos = new Map();
-  const porImportador = new Map();
-  let lineas = 0;
-  for await (const linea of rl) {
-    const p = linea.split("'").map((x) => x.trim());
-    if (p.length < 10) continue;
-    if (p[0] === "ADU") {
-      if (!col) {
-        const idx = (n, desde = 0) => p.indexOf(n, desde);
-        const pai = idx("PAI");
-        col = {
-          adu: idx("ADU"), dest: idx("DESTINACION"), item: idx("NUM_ITEM"), fecha: idx("FECHA_"),
-          imp: idx("NOMBRE_IMPORTADOR"), via: idx("M"), un: idx("UN"), cant: idx("CANT_UNIDAD_MEDIDA"),
-          fob: idx("FOB_DOLAR"), pais: pai, ncm: idx("POS_NCM"),
-        };
-        const faltan = Object.entries(col).filter(([, v]) => v < 0).map(([k]) => k);
-        if (faltan.length) throw new Error(`Formato desconocido, faltan columnas: ${faltan.join(", ")}. Encabezado: ${linea.trim().slice(0, 300)}`);
-      }
-      continue;
-    }
-    if (!col || p[0].startsWith("-")) continue;
-    lineas++;
-    const clave = p[col.dest] + "|" + p[col.item];
-    if (vistos.has(clave)) continue;
-    vistos.add(clave);
-    const imp = p[col.imp] || "(SIN NOMBRE)";
-    const g = [imp, p[col.ncm], p[col.pais], p[col.adu], p[col.via], p[col.un]].join("\u0001");
-    let r = grupos.get(g);
-    if (!r) { r = { cantidad: 0, fob: 0, items: 0, despachos: new Set() }; grupos.set(g, r); }
-    r.cantidad += num(p[col.cant]);
-    r.fob += num(p[col.fob]);
-    r.items++;
-    r.despachos.add(p[col.dest]);
-    let t = porImportador.get(imp);
-    if (!t) { t = { fob: 0, despachos: new Set() }; porImportador.set(imp, t); }
-    t.fob += num(p[col.fob]);
-    t.despachos.add(p[col.dest]);
-  }
-  if (!col) throw new Error("No se encontró el encabezado del archivo de importaciones");
-  return { grupos, porImportador, items: vistos.size, lineas };
+function abrirEntradaYauzl(zipPath, nombre) {
+  return new Promise((resolve, reject) => {
+    yauzl.open(zipPath, { lazyEntries: true }, (err, zip) => {
+      if (err) return reject(err);
+      zip.on("entry", (e) => {
+        if (e.fileName === nombre) zip.openReadStream(e, (err2, s) => (err2 ? reject(err2) : resolve(s)));
+        else zip.readEntry();
+      });
+      zip.on("end", () => reject(new Error(`no está ${nombre}`)));
+      zip.readEntry();
+    });
+  });
 }
 
-async function guardar(db, periodo, grupos, porImportador) {
-  const filas = [...grupos.entries()].map(([k, r]) => {
-    const [imp, ncm, pais, adu, via, un] = k.split("\u0001");
-    return { imp, ncm, pais, adu, via, un, cantidad: r.cantidad, fob: Math.round(r.fob * 100) / 100, items: r.items, despachos: r.despachos.size };
+function listarUnzip(zipPath) {
+  return new Promise((resolve, reject) => {
+    let out = "";
+    const p = spawn("unzip", ["-Z1", zipPath]);
+    p.stdout.on("data", (d) => (out += d));
+    p.on("error", reject);
+    p.on("close", (code) => (code === 0 ? resolve(out.split("\n").map((x) => x.trim()).filter(Boolean)) : reject(new Error("unzip no pudo leer el ZIP"))));
   });
-  const nombres = [...new Set(filas.map((f) => f.imp))];
+}
+
+// Algunos ZIP de ARCA tienen detalles que la librería no acepta; en ese caso se usa el comando unzip.
+async function abrirZip(zipPath) {
+  try {
+    const nombres = await listarZip(zipPath);
+    return { nombres, abrir: (n) => abrirEntradaYauzl(zipPath, n) };
+  } catch {
+    const nombres = await listarUnzip(zipPath);
+    return { nombres, abrir: async (n) => spawn("unzip", ["-p", zipPath, n]).stdout };
+  }
+}
+
+// ---------- Lectura de los .lst ----------
+
+// Devuelve los renglones de un .lst como arrays, ya con el encabezado resuelto a nombres de columna.
+async function* renglones(stream, primeraColumna) {
+  const rl = readline.createInterface({ input: stream.setEncoding("latin1"), crlfDelay: Infinity });
+  let encabezado = null;
+  for await (const linea of rl) {
+    const p = linea.split("'").map((x) => x.trim());
+    if (p.length < 5) continue;
+    if (p[0] === primeraColumna) { if (!encabezado) encabezado = p; continue; }
+    if (!encabezado || p[0].startsWith("-")) continue;
+    yield { p, encabezado };
+  }
+  if (!encabezado) throw new Error(`no se encontró el encabezado (${primeraColumna})`);
+}
+
+function columnas(encabezado, nombres) {
+  const col = {};
+  for (const [clave, nombre, ocurrencia = 1] of nombres) {
+    let idx = -1;
+    for (let k = 0; k < ocurrencia; k++) idx = encabezado.indexOf(nombre, idx + 1);
+    col[clave] = idx;
+  }
+  const faltan = Object.entries(col).filter(([, v]) => v < 0).map(([k]) => k);
+  if (faltan.length) throw new Error(`formato desconocido, faltan columnas: ${faltan.join(", ")}. Encabezado: ${encabezado.join("|")}`);
+  return col;
+}
+
+const num = (s) => {
+  const n = parseFloat(s);
+  return Number.isFinite(n) ? n : null;
+};
+
+// Copia un texto para no retener en memoria el renglón original (que viene relleno con cientos de espacios).
+const plano = (s) => Buffer.from(s, "latin1").toString("latin1");
+function internador() {
+  const m = new Map();
+  return (s) => {
+    let v = m.get(s);
+    if (v === undefined) { v = plano(s); m.set(v, v); }
+    return v;
+  };
+}
+
+// Cada ítem de un despacho aparece una vez por impuesto pagado, en cualquier orden: se arma un registro por ítem.
+async function leerImpo(stream) {
+  const items = new Map();
+  const comun = internador();
+  let col = null;
+  for await (const { p, encabezado } of renglones(stream, "ADU")) {
+    if (!col) {
+      col = columnas(encabezado, [
+        ["adu", "ADU"], ["dest", "DESTINACION"], ["item", "NUM_ITEM"], ["imp", "NOMBRE_IMPORTADOR"],
+        ["via", "M"], ["un", "UN"], ["cant", "CANT_UNIDAD_MEDIDA"], ["fob", "FOB_DOLAR"], ["fobt", "FOB_TOTAL"],
+        ["div", "DIV"], ["po", "PAI", 1], ["pp", "PAI", 2], ["ncm", "POS_NCM"], ["cod", "COD"], ["monto", "MONTO"],
+      ]);
+    }
+    const clave = p[col.dest] + "|" + p[col.item];
+    let r = items.get(clave);
+    if (!r) {
+      r = {
+        aduana: comun(p[col.adu]), destinacion: plano(p[col.dest]), item: parseInt(p[col.item], 10) || 0,
+        importador: comun(p[col.imp] || "(SIN NOMBRE)"), via: comun(p[col.via]), unidad: comun(p[col.un]),
+        cantidad: num(p[col.cant]) ?? 0, fob: num(p[col.fob]) ?? 0, fobTotal: num(p[col.fobt]),
+        divisa: comun(p[col.div]), paisOrigen: comun(p[col.po]), paisProcedencia: comun(p[col.pp]), ncm: comun(p[col.ncm]),
+        impuestos: [],
+      };
+      items.set(plano(clave), r);
+    }
+    const cod = p[col.cod];
+    const monto = num(p[col.monto]);
+    if (cod && monto !== null) r.impuestos.push(comun(cod), monto);
+  }
+  return [...items.values()];
+}
+
+// Impuestos del ítem como JSON {"codigo": monto}, sumando si un código aparece dos veces.
+function impuestosJson(lista) {
+  const o = {};
+  for (let i = 0; i < lista.length; i += 2) o[lista[i]] = Math.round(((o[lista[i]] ?? 0) + lista[i + 1]) * 100) / 100;
+  return JSON.stringify(o);
+}
+
+async function leerExpo(stream) {
+  const filas = [];
+  let col = null;
+  for await (const { p, encabezado } of renglones(stream, "T")) {
+    if (!col) {
+      col = columnas(encabezado, [
+        ["t", "T"], ["adu", "ADU"], ["ncm", "POS_NCM"], ["pais", "PAI"], ["via", "M"], ["un", "UN"],
+        ["peso", "PESO_NETO_KILOS"], ["fob", "MONTO_FOB_DOLAR"], ["decl", "CANT_DECLARACIONES"],
+        ["cant", "CANT_UNIDAD_ESTADISTICA"], ["max", "PRECIO_MAX"], ["min", "PRECIO_MIN"], ["prom", "PRECIO_PROMEDIO"],
+      ]);
+    }
+    filas.push([p[col.t], p[col.adu], p[col.ncm], p[col.pais], p[col.via], p[col.un], num(p[col.peso]), num(p[col.fob]),
+      parseInt(p[col.decl], 10) || 0, num(p[col.cant]), num(p[col.max]), num(p[col.min]), num(p[col.prom])]);
+  }
+  return filas;
+}
+
+async function leerExpoTotal(stream) {
+  const filas = [];
+  let col = null;
+  for await (const { p, encabezado } of renglones(stream, "FECHA_")) {
+    if (!col) {
+      col = columnas(encabezado, [
+        ["ncm", "POS_NCM"], ["un", "UN"], ["peso", "PESO_NETO_KILOS"], ["fob", "MONTO_FOB_DOLAR"],
+        ["decl", "CANT_DECLARACIONES"], ["cant", "CANT_UNIDAD_ESTADISTICA"], ["max", "PRECIO_MAX"],
+        ["min", "PRECIO_MIN"], ["prom", "PRECIO_PROMEDIO"],
+      ]);
+    }
+    filas.push([p[col.ncm], p[col.un], num(p[col.peso]), num(p[col.fob]), parseInt(p[col.decl], 10) || 0,
+      num(p[col.cant]), num(p[col.max]), num(p[col.min]), num(p[col.prom])]);
+  }
+  return filas;
+}
+
+// ---------- Base ----------
+
+async function insertarPorLotes(db, sql, filas, aColumnas) {
+  for (let i = 0; i < filas.length; i += LOTE) {
+    await db.query(sql, aColumnas(filas.slice(i, i + LOTE)));
+  }
+}
+
+async function guardar(db, periodo, items, expo, expoTotal) {
+  const nombres = [...new Set(items.map((f) => f.importador))];
   await db.query("begin");
   try {
     await db.query("insert into comex_importador (nombre) select unnest($1::text[]) on conflict (nombre) do nothing", [nombres]);
     const { rows } = await db.query("select id, nombre from comex_importador where nombre = any($1::text[])", [nombres]);
     const ids = new Map(rows.map((r) => [r.nombre, r.id]));
-    await db.query("delete from comex_impo where periodo = $1", [periodo]);
-    const LOTE = 5000;
-    for (let i = 0; i < filas.length; i += LOTE) {
-      const l = filas.slice(i, i + LOTE);
-      await db.query(
-        `insert into comex_impo (periodo, importador_id, ncm, pais_origen, aduana, via, unidad, cantidad, fob_usd, items, despachos)
-         select $1, * from unnest($2::int[], $3::text[], $4::text[], $5::text[], $6::text[], $7::text[], $8::numeric[], $9::numeric[], $10::int[], $11::int[])`,
-        [periodo, l.map((f) => ids.get(f.imp)), l.map((f) => f.ncm), l.map((f) => f.pais), l.map((f) => f.adu),
-          l.map((f) => f.via), l.map((f) => f.un), l.map((f) => f.cantidad), l.map((f) => f.fob),
-          l.map((f) => f.items), l.map((f) => f.despachos)]
-      );
+
+    for (const t of ["comex_impo_item", "comex_impo", "comex_importador_mes", "comex_expo", "comex_expo_total"]) {
+      await db.query(`delete from ${t} where periodo = $1`, [periodo]);
     }
-    await db.query("delete from comex_importador_mes where periodo = $1", [periodo]);
-    const tot = [...porImportador.entries()];
-    for (let i = 0; i < tot.length; i += LOTE) {
-      const l = tot.slice(i, i + LOTE);
-      await db.query(
-        `insert into comex_importador_mes (periodo, importador_id, despachos, fob_usd)
-         select $1, * from unnest($2::int[], $3::int[], $4::numeric[])`,
-        [periodo, l.map(([imp]) => ids.get(imp)), l.map(([, t]) => t.despachos.size), l.map(([, t]) => Math.round(t.fob * 100) / 100)]
-      );
-    }
-    const fobTotal = filas.reduce((s, f) => s + f.fob, 0);
-    const items = filas.reduce((s, f) => s + f.items, 0);
+
+    await insertarPorLotes(db,
+      `insert into comex_impo_item (periodo, aduana, destinacion, item, importador_id, via, unidad, cantidad, fob_usd,
+         fob_total_despacho, divisa, pais_origen, pais_procedencia, ncm, impuestos)
+       select ${periodo}, * from unnest($1::text[], $2::text[], $3::int[], $4::int[], $5::text[], $6::text[], $7::numeric[],
+         $8::numeric[], $9::numeric[], $10::text[], $11::text[], $12::text[], $13::text[], $14::jsonb[])`,
+      items,
+      (l) => [l.map((f) => f.aduana), l.map((f) => f.destinacion), l.map((f) => f.item), l.map((f) => ids.get(f.importador)),
+        l.map((f) => f.via), l.map((f) => f.unidad), l.map((f) => f.cantidad), l.map((f) => f.fob), l.map((f) => f.fobTotal),
+        l.map((f) => f.divisa), l.map((f) => f.paisOrigen), l.map((f) => f.paisProcedencia), l.map((f) => f.ncm),
+        l.map((f) => impuestosJson(f.impuestos))]);
+
+    await insertarPorLotes(db,
+      `insert into comex_expo (periodo, tipo, aduana, ncm, pais_destino, via, unidad, peso_neto_kg, fob_usd, declaraciones,
+         cantidad, precio_max, precio_min, precio_promedio)
+       select ${periodo}, * from unnest($1::text[], $2::text[], $3::text[], $4::text[], $5::text[], $6::text[], $7::numeric[],
+         $8::numeric[], $9::int[], $10::numeric[], $11::numeric[], $12::numeric[], $13::numeric[])`,
+      expo, (l) => l[0] ? l[0].map((_, c) => l.map((f) => f[c])) : []);
+
+    await insertarPorLotes(db,
+      `insert into comex_expo_total (periodo, ncm, unidad, peso_neto_kg, fob_usd, declaraciones, cantidad, precio_max,
+         precio_min, precio_promedio)
+       select ${periodo}, * from unnest($1::text[], $2::text[], $3::numeric[], $4::numeric[], $5::int[], $6::numeric[],
+         $7::numeric[], $8::numeric[], $9::numeric[])`,
+      expoTotal, (l) => l[0] ? l[0].map((_, c) => l.map((f) => f[c])) : []);
+
+    // Resúmenes para las búsquedas de RADAR.
     await db.query(
-      `insert into comex_carga (periodo, filas, items, fob_usd) values ($1,$2,$3,$4)
-       on conflict (periodo) do update set filas = excluded.filas, items = excluded.items, fob_usd = excluded.fob_usd, cargado_en = now()`,
-      [periodo, filas.length, items, fobTotal]
-    );
+      `insert into comex_impo (periodo, importador_id, ncm, pais_origen, aduana, via, unidad, cantidad, fob_usd, items, despachos)
+       select periodo, importador_id, ncm, pais_origen, aduana, via, unidad, sum(cantidad), sum(fob_usd), count(*), count(distinct destinacion)
+       from comex_impo_item where periodo = $1
+       group by periodo, importador_id, ncm, pais_origen, aduana, via, unidad`, [periodo]);
+    await db.query(
+      `insert into comex_importador_mes (periodo, importador_id, despachos, fob_usd)
+       select periodo, importador_id, count(distinct destinacion), sum(fob_usd)
+       from comex_impo_item where periodo = $1 group by periodo, importador_id`, [periodo]);
+
+    const fobTotal = items.reduce((s, f) => s + f.fob, 0);
+    await db.query(
+      `insert into comex_carga (periodo, filas, items, fob_usd, expo_filas) values ($1, (select count(*) from comex_impo where periodo = $1), $2, $3, $4)
+       on conflict (periodo) do update set filas = excluded.filas, items = excluded.items, fob_usd = excluded.fob_usd,
+         expo_filas = excluded.expo_filas, cargado_en = now()`,
+      [periodo, items.length, fobTotal, expo.length]);
     await db.query("commit");
-    return { filas: filas.length, items, fobTotal };
+    return { items: items.length, fobTotal, expo: expo.length };
   } catch (e) {
     await db.query("rollback");
     throw e;
   }
 }
 
-// Si el ZIP tiene detalles raros que la librería no acepta, se usa el comando unzip del sistema.
-async function abrirImpoTolerante(zipPath) {
-  try {
-    return await abrirImpo(zipPath);
-  } catch (e) {
-    const lista = await new Promise((resolve, reject) => {
-      let out = "";
-      const p = spawn("unzip", ["-Z1", zipPath]);
-      p.stdout.on("data", (d) => (out += d));
-      p.on("error", () => reject(e));
-      p.on("close", () => resolve(out.split("\n").map((x) => x.trim())));
-    });
-    const nombre = lista.find((x) => /^impo_\d{6}\.lst$/i.test(path.basename(x)));
-    if (!nombre) throw e;
-    return { stream: spawn("unzip", ["-p", zipPath, nombre]).stdout, nombre };
-  }
-}
-
 async function cargar(db, zipPath, periodoForzado) {
   const t0 = Date.now();
-  const { stream, nombre } = await abrirImpoTolerante(zipPath);
-  const periodo = periodoForzado ?? Number(nombre.match(/(\d{6})/)[1]);
-  const { grupos, porImportador } = await resumir(stream);
-  const r = await guardar(db, periodo, grupos, porImportador);
-  console.log(`${periodo}: ${r.items.toLocaleString("es-AR")} ítems, ${r.filas.toLocaleString("es-AR")} filas, USD ${Math.round(r.fobTotal).toLocaleString("es-AR")} FOB (${Math.round((Date.now() - t0) / 1000)} s)`);
+  const zip = await abrirZip(zipPath);
+  const buscar = (re) => zip.nombres.find((x) => re.test(path.basename(x)));
+  const impo = buscar(/^impo_\d{6}\.lst$/i);
+  if (!impo) throw new Error("el ZIP no tiene archivo impo_AAAAMM.lst");
+  const periodo = periodoForzado ?? Number(path.basename(impo).match(/(\d{6})/)[1]);
+  const expoNombre = buscar(/^expo_agregado_\d{6}\.lst$/i);
+  const totalNombre = buscar(/^total_expo_agregado_\d{6}\.lst$/i);
+
+  const items = await leerImpo(await zip.abrir(impo));
+  const expo = expoNombre ? await leerExpo(await zip.abrir(expoNombre)) : [];
+  const expoTotal = totalNombre ? await leerExpoTotal(await zip.abrir(totalNombre)) : [];
+  const r = await guardar(db, periodo, items, expo, expoTotal);
+  log(`${periodo}: ${r.items.toLocaleString("es-AR")} ítems importados (USD ${Math.round(r.fobTotal).toLocaleString("es-AR")} FOB), ${r.expo.toLocaleString("es-AR")} filas de exportación (${Math.round((Date.now() - t0) / 1000)} s)`);
+}
+
+async function cargarMeses(db, lista) {
+  let errores = 0;
+  for (const periodo of lista) {
+    try {
+      const zip = await bajar(periodo);
+      await cargar(db, zip, periodo);
+      if (!process.env.COMEX_GUARDAR_ZIP) fs.rmSync(zip, { force: true });
+    } catch (e) {
+      errores++;
+      log(`${periodo}: ERROR ${e.message}`);
+    }
+  }
+  return errores;
+}
+
+async function esquema(db) {
+  const archivo = new URL("./esquema.sql", import.meta.url);
+  await db.query(fs.readFileSync(archivo, "utf8"));
 }
 
 async function main() {
@@ -196,27 +352,31 @@ async function main() {
   const db = new pg.Client({ connectionString: url });
   await db.connect();
   try {
+    await esquema(db);
     if (args[0] === "--archivo") {
       for (const a of args.slice(1)) await cargar(db, a);
       return;
     }
+    if (args[0] === "--continuo") {
+      const desde = Number(process.env.COMEX_DESDE || 201702);
+      for (;;) {
+        const { rows } = await db.query("select periodo from comex_carga");
+        const cargados = new Set(rows.map((r) => Number(r.periodo)));
+        const faltan = meses(desde, mesActual()).filter((m) => !cargados.has(m));
+        if (faltan.length) log(`Faltan ${faltan.length} meses: ${faltan[0]} a ${faltan[faltan.length - 1]}`);
+        const errores = await cargarMeses(db, faltan);
+        // El mes en curso nunca está publicado; más de un error indica un problema real.
+        const horas = errores > 1 ? 1 : 12;
+        log(errores > 1 ? `Quedaron ${errores} meses sin cargar. Reintento en 1 hora.` : "Al día. Próxima revisión en 12 horas.");
+        await new Promise((r) => setTimeout(r, horas * 3600 * 1000));
+      }
+    }
     const desde = Number(args[0]);
     const hasta = Number(args[1] ?? args[0]);
     if (!/^\d{6}$/.test(String(desde)) || !/^\d{6}$/.test(String(hasta))) {
-      throw new Error("Uso: node comex/cargar.mjs AAAAMM [AAAAMM]  |  node comex/cargar.mjs --archivo archivo.zip");
+      throw new Error("Uso: node comex/cargar.mjs AAAAMM [AAAAMM] | --archivo archivo.zip | --continuo");
     }
-    let errores = 0;
-    for (const periodo of meses(desde, hasta)) {
-      try {
-        const zip = await bajar(periodo);
-        await cargar(db, zip, periodo);
-        fs.rmSync(zip, { force: true });
-      } catch (e) {
-        errores++;
-        console.error(`${periodo}: ERROR ${e.message}`);
-      }
-    }
-    if (errores) process.exitCode = 1;
+    if (await cargarMeses(db, meses(desde, hasta))) process.exitCode = 1;
   } finally {
     await db.end();
   }

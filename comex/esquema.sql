@@ -11,6 +11,64 @@ create table if not exists comex_importador (
 );
 create index if not exists comex_importador_nombre_trgm on comex_importador using gin (nombre gin_trgm_ops);
 
+-- Detalle completo: un renglón por ítem de cada despacho de importación, tal como lo publica ARCA.
+-- Los impuestos pagados del ítem van en "impuestos" como {"codigo": monto}.
+create table if not exists comex_impo_item (
+  periodo integer not null,
+  aduana text not null,
+  destinacion text not null,           -- número de despacho
+  item integer not null,
+  importador_id integer not null references comex_importador(id),
+  via text not null,
+  unidad text not null,
+  cantidad numeric not null,
+  fob_usd numeric(18,2) not null,      -- FOB del ítem en dólares
+  fob_total_despacho numeric(18,2),    -- FOB total del despacho, en la moneda "divisa"
+  divisa text,
+  pais_origen text not null,
+  pais_procedencia text,
+  ncm text not null,
+  impuestos jsonb not null default '{}'
+);
+create index if not exists comex_impo_item_periodo on comex_impo_item (periodo);
+create index if not exists comex_impo_item_importador on comex_impo_item (importador_id, periodo);
+create index if not exists comex_impo_item_ncm on comex_impo_item (ncm text_pattern_ops, periodo);
+create index if not exists comex_impo_item_destinacion on comex_impo_item (destinacion);
+
+-- Exportaciones: ARCA las publica agregadas, sin identificar a la empresa.
+create table if not exists comex_expo (
+  periodo integer not null,
+  tipo text,
+  aduana text not null,
+  ncm text not null,
+  pais_destino text not null,
+  via text not null,
+  unidad text not null,
+  peso_neto_kg numeric,
+  fob_usd numeric(18,2),
+  declaraciones integer,
+  cantidad numeric,
+  precio_max numeric,
+  precio_min numeric,
+  precio_promedio numeric
+);
+create index if not exists comex_expo_ncm on comex_expo (ncm text_pattern_ops, periodo);
+create index if not exists comex_expo_periodo on comex_expo (periodo);
+
+create table if not exists comex_expo_total (
+  periodo integer not null,
+  ncm text not null,
+  unidad text not null,
+  peso_neto_kg numeric,
+  fob_usd numeric(18,2),
+  declaraciones integer,
+  cantidad numeric,
+  precio_max numeric,
+  precio_min numeric,
+  precio_promedio numeric
+);
+create index if not exists comex_expo_total_ncm on comex_expo_total (ncm text_pattern_ops, periodo);
+
 -- Importaciones resumidas por mes, importador, producto, país de origen, aduana, vía y unidad.
 create table if not exists comex_impo (
   periodo integer not null,            -- AAAAMM, ej. 202610
@@ -44,6 +102,7 @@ create table if not exists comex_carga (
   filas integer not null,
   items integer not null,
   fob_usd numeric(18,2) not null,
+  expo_filas integer not null default 0,
   cargado_en timestamptz not null default now()
 );
 
