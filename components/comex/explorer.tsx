@@ -1,16 +1,15 @@
 "use client";
 
 import { useState } from "react";
-import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { Search, ArrowLeft } from "lucide-react";
 import { Card } from "@/components/ui/card";
+import { BusquedaComex } from "@/components/comex/busqueda";
+import { Kpis, GraficoMensual, Ranking, periodoLabel, usd, numero, nombreLegible, cuitLegible, type Mes, type Monto } from "@/components/comex/comun";
 
-type Modo = "importador" | "producto";
+type Modo = "busqueda" | "importador" | "producto";
 type Rango = "12" | "24" | "todo";
 
 type RangoInfo = { desde: number; hasta: number; ultimo: number | null; primero: number | null };
-type Mes = { periodo: string; fob: number };
-type Monto = { nombre: string; fob: number };
 
 type ListaImportadores = {
   rango: RangoInfo;
@@ -41,38 +40,12 @@ type FichaProducto = {
 
 type Vista =
   | { tipo: "inicio" }
+  | { tipo: "busqueda" }
   | { tipo: "cargando" }
   | { tipo: "error"; mensaje: string }
   | { tipo: "lista"; data: ListaImportadores }
   | { tipo: "importador"; data: FichaImportador }
   | { tipo: "producto"; data: FichaProducto };
-
-const MESES = ["Ene", "Feb", "Mar", "Abr", "May", "Jun", "Jul", "Ago", "Sep", "Oct", "Nov", "Dic"];
-
-function periodoLabel(p: string | number) {
-  const s = String(p);
-  return `${MESES[Number(s.slice(4, 6)) - 1]} '${s.slice(2, 4)}`;
-}
-
-function usd(v: number) {
-  if (v >= 1e9) return `USD ${(v / 1e9).toLocaleString("es-AR", { maximumFractionDigits: 2 })} mil M`;
-  if (v >= 1e6) return `USD ${(v / 1e6).toLocaleString("es-AR", { maximumFractionDigits: 1 })} M`;
-  if (v >= 1e3) return `USD ${(v / 1e3).toLocaleString("es-AR", { maximumFractionDigits: 0 })} mil`;
-  return `USD ${v.toLocaleString("es-AR", { maximumFractionDigits: 0 })}`;
-}
-
-function numero(v: number, dec = 0) {
-  return v.toLocaleString("es-AR", { maximumFractionDigits: dec });
-}
-
-// ARCA publica la Ñ como #.
-function nombreLegible(n: string) {
-  return n.replace(/#/g, "Ñ");
-}
-
-function cuitLegible(c: string) {
-  return `${c.slice(0, 2)}-${c.slice(2, 10)}-${c.slice(10)}`;
-}
 
 const RANGOS: { valor: Rango; label: string }[] = [
   { valor: "12", label: "Últimos 12 meses" },
@@ -81,7 +54,7 @@ const RANGOS: { valor: Rango; label: string }[] = [
 ];
 
 export function ComexExplorer() {
-  const [modo, setModo] = useState<Modo>("importador");
+  const [modo, setModo] = useState<Modo>("busqueda");
   const [rango, setRango] = useState<Rango>("12");
   const [texto, setTexto] = useState("");
   const [vista, setVista] = useState<Vista>({ tipo: "inicio" });
@@ -104,6 +77,10 @@ export function ComexExplorer() {
   }
 
   function recordar() {
+    if (modo === "busqueda") {
+      setHistorial([{ tipo: "busqueda" }]);
+      return;
+    }
     if (vista.tipo === "lista" || vista.tipo === "importador" || vista.tipo === "producto") {
       setHistorial((h) => [...h, vista]);
     }
@@ -116,6 +93,7 @@ export function ComexExplorer() {
 
   async function abrirImportador(id: number, r: Rango = rango) {
     recordar();
+    setModo("importador");
     const data = await pedir<FichaImportador>(`/api/comex/importador/${id}?rango=${r}`);
     if (data) setVista({ tipo: "importador", data });
   }
@@ -148,6 +126,11 @@ export function ComexExplorer() {
     const anterior = historial[historial.length - 1];
     if (!anterior) return;
     setHistorial((h) => h.slice(0, -1));
+    if (anterior.tipo === "busqueda") {
+      setModo("busqueda");
+      setVista({ tipo: "inicio" });
+      return;
+    }
     setVista(anterior);
   }
 
@@ -161,17 +144,23 @@ export function ComexExplorer() {
       </div>
 
       <div className="flex gap-1 mb-3">
-        {(["importador", "producto"] as Modo[]).map((m) => (
+        {(["busqueda", "importador", "producto"] as Modo[]).map((m) => (
           <button
             key={m}
             onClick={() => { setModo(m); setTexto(""); setVista({ tipo: "inicio" }); setHistorial([]); }}
             className={`px-3 py-1.5 rounded-md text-sm transition-colors ${modo === m ? "bg-(--radar) text-white" : "text-(--fg-muted) hover:text-(--fg) bg-(--surface) border border-(--border)"}`}
           >
-            {m === "importador" ? "Por importador" : "Por producto"}
+            {m === "busqueda" ? "Búsqueda combinada" : m === "importador" ? "Ficha de importador" : "Ficha de producto"}
           </button>
         ))}
       </div>
 
+      <div className={modo === "busqueda" ? "" : "hidden"}>
+        <BusquedaComex onImportador={(id) => abrirImportador(id)} onProducto={(ncm) => abrirProducto(ncm)} />
+      </div>
+
+      {modo !== "busqueda" && (
+        <>
       <form onSubmit={onSubmit} className="flex gap-2">
         <input
           value={texto}
@@ -220,6 +209,8 @@ export function ComexExplorer() {
         {vista.tipo === "importador" && <Importador data={vista.data} onProducto={(ncm) => abrirProducto(ncm)} />}
         {vista.tipo === "producto" && <Producto data={vista.data} onImportador={(id) => abrirImportador(id)} onPosicion={(ncm) => abrirProducto(ncm)} />}
       </div>
+        </>
+      )}
     </div>
   );
 }
@@ -259,60 +250,6 @@ function Lista({ data, onAbrir }: { data: ListaImportadores; onAbrir: (id: numbe
           ))}
         </tbody>
       </table>
-    </Card>
-  );
-}
-
-function Kpis({ items }: { items: { label: string; valor: string }[] }) {
-  return (
-    <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-      {items.map((k) => (
-        <div key={k.label} className="rounded-xl border border-(--border) bg-(--surface) p-4">
-          <p className="text-[11px] uppercase tracking-wider text-(--fg-faint) mb-1">{k.label}</p>
-          <p className="font-display text-lg font-semibold text-(--fg)">{k.valor}</p>
-        </div>
-      ))}
-    </div>
-  );
-}
-
-function GraficoMensual({ data }: { data: Mes[] }) {
-  const puntos = data.map((m) => ({ periodo: periodoLabel(m.periodo), fob: m.fob }));
-  return (
-    <Card title="FOB importado por mes">
-      <ResponsiveContainer width="100%" height={220}>
-        <BarChart data={puntos} margin={{ top: 8, right: 8, left: 8, bottom: 0 }}>
-          <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" vertical={false} />
-          <XAxis dataKey="periodo" tick={{ fill: "var(--fg-muted)", fontSize: 11 }} axisLine={{ stroke: "var(--border)" }} tickLine={false} />
-          <YAxis tick={{ fill: "var(--fg-muted)", fontSize: 11 }} axisLine={false} tickLine={false} width={0} />
-          <Tooltip
-            cursor={{ fill: "var(--radar-glow)" }}
-            contentStyle={{ background: "var(--surface-raised)", border: "1px solid var(--border)", borderRadius: 8, fontSize: 12 }}
-            formatter={((v: unknown) => [usd(Number(v) || 0), "FOB"]) as never}
-          />
-          <Bar dataKey="fob" fill="var(--radar)" radius={[3, 3, 0, 0]} maxBarSize={28} />
-        </BarChart>
-      </ResponsiveContainer>
-    </Card>
-  );
-}
-
-function Ranking({ titulo, items, total }: { titulo: string; items: Monto[]; total: number }) {
-  return (
-    <Card title={titulo}>
-      <ul className="space-y-2">
-        {items.slice(0, 10).map((x) => (
-          <li key={x.nombre} className="text-sm">
-            <div className="flex justify-between gap-2">
-              <span className="text-(--fg)">{x.nombre}</span>
-              <span className="text-(--fg-muted)">{usd(x.fob)}</span>
-            </div>
-            <div className="h-1.5 rounded-full bg-(--surface-raised) mt-1">
-              <div className="h-1.5 rounded-full bg-(--radar)" style={{ width: `${total > 0 ? Math.max(2, (x.fob / total) * 100) : 0}%` }} />
-            </div>
-          </li>
-        ))}
-      </ul>
     </Card>
   );
 }

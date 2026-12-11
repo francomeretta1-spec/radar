@@ -32,6 +32,8 @@ create table if not exists comex_impo_item (
 );
 create index if not exists comex_impo_item_periodo on comex_impo_item (periodo);
 create index if not exists comex_impo_item_importador on comex_impo_item (importador_id, periodo);
+-- Para "ver registros" de un producto en la búsqueda combinada.
+create index if not exists comex_impo_item_ncm on comex_impo_item (ncm text_pattern_ops, periodo);
 
 -- Exportaciones: ARCA las publica agregadas, sin identificar a la empresa.
 create table if not exists comex_expo (
@@ -154,12 +156,13 @@ alter table comex_carga add column if not exists impo_agregado_filas integer not
 create table if not exists comex_pais (codigo text primary key, nombre text not null);
 create table if not exists comex_aduana (codigo text primary key, nombre text not null);
 create table if not exists comex_ncm (codigo text primary key, descripcion text not null);
+create index if not exists comex_ncm_descripcion_trgm on comex_ncm using gin (descripcion gin_trgm_ops);
 
 -- Países confirmados cruzando el código con la moneda de los despachos de 10/2026.
 insert into comex_pais (codigo, nombre) values
   ('203','Brasil'), ('204','Canadá'), ('205','Colombia'), ('212','Estados Unidos'),
   ('225','Uruguay'), ('310','China'), ('320','Japón'), ('409','Dinamarca'),
-  ('410','España'), ('417','Italia'), ('426','Reino Unido'), ('429','Suecia'),
+  ('410','España'), ('411','Finlandia'), ('417','Italia'), ('426','Reino Unido'), ('429','Suecia'),
   ('430','Suiza'), ('438','Alemania'), ('501','Australia')
 on conflict (codigo) do nothing;
 
