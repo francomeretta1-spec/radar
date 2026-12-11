@@ -6,5 +6,4 @@ WORKDIR /app
 COPY comex/package.json comex/package-lock.json ./
 RUN npm ci --omit=dev
 COPY comex/ ./
-ENV COMEX_GUARDAR_ZIP=/data/zips
 CMD ["node", "cargar.mjs", "--continuo"]

@@ -12,6 +12,9 @@
 //
 // Variables: COMEX_DATABASE_URL (obligatoria), COMEX_GUARDAR_ZIP (carpeta donde guardar los ZIP
 // originales, opcional), COMEX_DESDE (AAAAMM, para --continuo).
+// Para ahorrar disco: COMEX_IMPUESTOS=total guarda solo el total de impuestos de cada ítem en vez del
+// desglose (≈70 MB por mes en vez de ≈250 MB), y COMEX_DETALLE_DESDE=AAAAMM guarda el detalle por ítem
+// solo desde ese mes (los meses anteriores quedan solo en los resúmenes).
 // Volver a cargar un mes lo reemplaza (no duplica).
 
 import fs from "node:fs";
@@ -199,6 +202,11 @@ async function leerImpo(stream) {
 
 // Impuestos del ítem como JSON {"codigo": monto}, sumando si un código aparece dos veces.
 function impuestosJson(lista) {
+  if (process.env.COMEX_IMPUESTOS === "total") {
+    let t = 0;
+    for (let i = 1; i < lista.length; i += 2) t += lista[i];
+    return JSON.stringify({ total: Math.round(t * 100) / 100 });
+  }
   const o = {};
   for (let i = 0; i < lista.length; i += 2) o[lista[i]] = Math.round(((o[lista[i]] ?? 0) + lista[i + 1]) * 100) / 100;
   return JSON.stringify(o);
@@ -293,6 +301,9 @@ async function guardar(db, periodo, items, expo, expoTotal) {
       `insert into comex_importador_mes (periodo, importador_id, despachos, fob_usd)
        select periodo, importador_id, count(distinct destinacion), sum(fob_usd)
        from comex_impo_item where periodo = $1 group by periodo, importador_id`, [periodo]);
+
+    const detalleDesde = Number(process.env.COMEX_DETALLE_DESDE || 0);
+    if (periodo < detalleDesde) await db.query("delete from comex_impo_item where periodo = $1", [periodo]);
 
     const fobTotal = items.reduce((s, f) => s + f.fob, 0);
     await db.query(

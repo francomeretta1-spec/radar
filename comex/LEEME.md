@@ -21,7 +21,9 @@ https://www.afip.gob.ar/operadoresComercioExterior/informacionAgregada/informaci
 - `comex_impo` y `comex_importador_mes`: resúmenes que usa la pantalla de RADAR.
 - Los ZIP originales, en la carpeta `COMEX_GUARDAR_ZIP` (en Docker, `/data/zips`).
 
-Por mes: ≈270 MB en la base y ≈150 MB de ZIP. Para 2017–hoy: ≈32 GB de base y ≈18 GB de ZIP.
+Por mes: ≈270 MB en la base con el desglose de impuestos, ≈100 MB con `COMEX_IMPUESTOS=total`
+y ≈20 MB si el mes queda solo en resúmenes (`COMEX_DETALLE_DESDE`). Los ZIP pesan ≈150 MB por mes
+y solo se guardan si se define `COMEX_GUARDAR_ZIP`. Para 2017–hoy con todo: ≈32 GB de base.
 Cada mes tarda ≈1 minuto y usa ≈800 MB de memoria.
 
 ## Puesta en marcha en el VPS (EasyPanel)
@@ -30,7 +32,8 @@ Cada mes tarda ≈1 minuto y usa ≈800 MB de memoria.
 2. Servicio **App** nuevo (`comex-carga`) desde este repo de GitHub, rama `main`, con
    Dockerfile `comex/Dockerfile`. Variables:
    - `COMEX_DATABASE_URL` = la "Internal connection URL" de `comex-db`
-   Montar un volumen en `/data` para guardar los ZIP. No necesita dominio ni puerto.
+   Opcionales para ahorrar disco: `COMEX_IMPUESTOS=total`, `COMEX_DETALLE_DESDE=AAAAMM`. Para guardar
+   los ZIP: `COMEX_GUARDAR_ZIP=/data/zips` y un volumen en `/data`. No necesita dominio ni puerto.
 3. Al arrancar crea las tablas y carga todos los meses que falten desde 02/2017 (unas 2 a 3 horas
    la primera vez). Después revisa cada 12 horas y carga los meses nuevos. El avance se ve en los logs.
 4. Para RADAR en Vercel: exponer el puerto de `comex-db`, crear el usuario de solo lectura (al final
