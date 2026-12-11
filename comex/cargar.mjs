@@ -380,8 +380,11 @@ async function cargar(db, zipPath, periodoForzado) {
       throw new Error(`el ZIP no tiene archivos de importaciones. Trae: ${archivos.map((a) => a.nombre).join(", ").slice(0, 300) || "(nada)"}`);
     }
     const primero = [...de("impo"), ...de("impoAgregado")][0];
-    const m = path.basename(primero.nombre).match(/(\d{4})_?(\d{2})/);
-    const periodo = periodoForzado ?? (m ? Number(m[1] + m[2]) : null);
+    // El mes sale del nombre: "impo_201901", "impo_2018_201901" (último AAAAMM) o "impo_agregado_2017_12".
+    const nombreBase = path.basename(primero.nombre);
+    const seis = nombreBase.match(/\d{6}/g);
+    const conGuion = nombreBase.match(/(\d{4})_(\d{2})(?!\d)/);
+    const periodo = periodoForzado ?? (seis ? Number(seis[seis.length - 1]) : conGuion ? Number(conGuion[1] + conGuion[2]) : null);
     if (!periodo) throw new Error("no se pudo saber el mes del archivo");
 
     const abrirTodos = async (lista) => { const out = []; for (const a of lista) out.push(await a.abrir()); return out; };
