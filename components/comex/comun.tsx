@@ -91,7 +91,11 @@ export function Ranking({ titulo, items, total }: { titulo: string; items: Monto
 // La descripción de la nomenclatura viene completa ("Partida › Subpartida › Ítem"): se muestran los dos últimos niveles.
 export function DescNcm({ texto, className = "" }: { texto: string | null; className?: string }) {
   if (!texto) return null;
-  const partes = texto.split(" › ");
-  const corta = partes.length > 2 ? partes.slice(-2).join(" › ") : texto;
-  return <p className={className} title={texto}>{corta}</p>;
+  const [partida, ...resto] = texto.split(" › ");
+  return (
+    <p className={className} title={texto}>
+      <span className="font-medium text-(--fg)">{partida.replace(/\.$/, "")}</span>
+      {resto.length > 0 && <> › {resto.join(" › ")}</>}
+    </p>
+  );
 }
