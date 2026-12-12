@@ -17,13 +17,13 @@ export function AppHeader({ email }: { email: string }) {
   }
 
   return (
-    <header className="border-b border-(--border) px-6 py-4 flex items-center justify-between">
+    <header className="border-b border-(--border) bg-(--surface) px-6 py-4 flex items-center justify-between">
       <div className="flex items-center gap-2">
-        <span className="font-display text-lg font-semibold text-(--fg)">
+        <span className="font-display text-2xl font-semibold text-(--fg)">
           Radar
         </span>
-        <span className="w-1.5 h-1.5 rounded-full bg-(--radar) animate-pulse" />
-        <nav className="flex items-center gap-1 ml-4">
+        <span className="w-2 h-2 rounded-full bg-(--radar) animate-pulse" />
+        <nav className="flex items-center gap-2 ml-8">
           {[
             { href: "/", label: "Consultar CUIT" },
             { href: "/comex", label: "Comercio exterior" },
@@ -31,7 +31,7 @@ export function AppHeader({ email }: { email: string }) {
             <Link
               key={l.href}
               href={l.href}
-              className={`px-2.5 py-1 rounded-md text-xs transition-colors ${pathname === l.href ? "bg-(--radar-glow) text-(--radar)" : "text-(--fg-muted) hover:text-(--fg)"}`}
+              className={`px-4 py-2 rounded-lg text-base font-medium transition-colors ${pathname === l.href ? "bg-(--radar) text-white shadow-sm" : "text-(--fg-muted) hover:text-(--fg) hover:bg-(--radar-glow)"}`}
             >
               {l.label}
             </Link>
@@ -39,12 +39,12 @@ export function AppHeader({ email }: { email: string }) {
         </nav>
       </div>
       <div className="flex items-center gap-4">
-        <span className="text-xs text-(--fg-muted) hidden sm:inline">{email}</span>
+        <span className="text-sm text-(--fg-muted) hidden sm:inline">{email}</span>
         <button
           onClick={handleLogout}
-          className="flex items-center gap-1.5 text-xs text-(--fg-muted) hover:text-(--fg) transition-colors"
+          className="flex items-center gap-1.5 text-sm text-(--fg-muted) hover:text-(--fg) transition-colors"
         >
-          <LogOut size={14} />
+          <LogOut size={16} />
           Salir
         </button>
       </div>
