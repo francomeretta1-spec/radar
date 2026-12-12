@@ -1,13 +1,13 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Search, ArrowLeft } from "lucide-react";
 import { Card } from "@/components/ui/card";
-import { BusquedaComex } from "@/components/comex/busqueda";
+import { BusquedaComex, MesAnio } from "@/components/comex/busqueda";
 import { Kpis, GraficoMensual, Ranking, periodoLabel, usd, numero, nombreLegible, cuitLegible, DescNcm, type Mes, type Monto } from "@/components/comex/comun";
 
 type Modo = "busqueda" | "importador" | "producto";
-type Rango = "12" | "24" | "todo";
+type Rango = string; // "AAAAMM-AAAAMM"
 
 type RangoInfo = { desde: number; hasta: number; ultimo: number | null; primero: number | null };
 
@@ -47,15 +47,33 @@ type Vista =
   | { tipo: "importador"; data: FichaImportador }
   | { tipo: "producto"; data: FichaProducto };
 
-const RANGOS: { valor: Rango; label: string }[] = [
-  { valor: "12", label: "Últimos 12 meses" },
-  { valor: "24", label: "Últimos 24 meses" },
-  { valor: "todo", label: "Desde 2017" },
-];
+function restar(p: number, k: number) {
+  let a = Math.floor(p / 100), m = (p % 100) - k;
+  while (m <= 0) { m += 12; a--; }
+  return a * 100 + m;
+}
 
 export function ComexExplorer() {
   const [modo, setModo] = useState<Modo>("busqueda");
-  const [rango, setRango] = useState<Rango>("12");
+  const [meses, setMeses] = useState<{ primero: number; ultimo: number } | null>(null);
+  const [periodo, setPeriodo] = useState<{ desde: number; hasta: number } | null>(null);
+  const rango: Rango = periodo ? `${periodo.desde}-${periodo.hasta}` : "12";
+
+  useEffect(() => {
+    fetch("/api/comex/opciones").then((r) => r.json()).then((b) => {
+      if (b?.meses?.primero && b?.meses?.ultimo) {
+        setMeses({ primero: b.meses.primero, ultimo: b.meses.ultimo });
+        setPeriodo({ desde: Math.max(b.meses.primero, restar(b.meses.ultimo, 11)), hasta: b.meses.ultimo });
+      }
+    }).catch(() => { /* queda "últimos 12 meses" por defecto */ });
+  }, []);
+
+  const anios = useMemo(() => {
+    if (!meses) return [];
+    const out: number[] = [];
+    for (let a = Math.floor(meses.ultimo / 100); a >= Math.floor(meses.primero / 100); a--) out.push(a);
+    return out;
+  }, [meses]);
   const [texto, setTexto] = useState("");
   const [vista, setVista] = useState<Vista>({ tipo: "inicio" });
   const [historial, setHistorial] = useState<Vista[]>([]);
@@ -115,8 +133,12 @@ export function ComexExplorer() {
     else abrirProducto(q);
   }
 
+  function cambiarPeriodo(desde: number, hasta: number) {
+    setPeriodo({ desde, hasta });
+    cambiarRango(`${desde}-${hasta}`);
+  }
+
   function cambiarRango(r: Rango) {
-    setRango(r);
     if (vista.tipo === "lista") buscarImportadores(texto.trim(), r);
     if (vista.tipo === "importador") pedir<FichaImportador>(`/api/comex/importador/${vista.data.importador.id}?rango=${r}`).then((d) => d && setVista({ tipo: "importador", data: d }));
     if (vista.tipo === "producto") pedir<FichaProducto>(`/api/comex/producto?ncm=${encodeURIComponent(vista.data.ncm)}&rango=${r}`).then((d) => d && setVista({ tipo: "producto", data: d }));
@@ -178,17 +200,26 @@ export function ComexExplorer() {
         </button>
       </form>
 
-      <div className="flex flex-wrap items-center gap-2 mt-3">
-        {RANGOS.map((r) => (
-          <button
-            key={r.valor}
-            onClick={() => cambiarRango(r.valor)}
-            className={`px-2.5 py-1 rounded-full text-xs border transition-colors ${rango === r.valor ? "border-(--radar) text-(--radar) bg-(--radar-glow)" : "border-(--border) text-(--fg-muted)"}`}
-          >
-            {r.label}
-          </button>
-        ))}
-      </div>
+      {meses && periodo && (
+        <div className="flex flex-wrap items-center gap-3 mt-3">
+          <span className="text-sm text-(--fg-muted)">De</span>
+          <MesAnio valor={periodo.desde} anios={anios} primero={meses.primero} ultimo={meses.ultimo} onChange={(v) => cambiarPeriodo(v, Math.max(v, periodo.hasta))} />
+          <span className="text-sm text-(--fg-muted)">a</span>
+          <MesAnio valor={periodo.hasta} anios={anios} primero={meses.primero} ultimo={meses.ultimo} onChange={(v) => cambiarPeriodo(Math.min(v, periodo.desde), v)} />
+          <div className="flex flex-wrap gap-1 text-xs">
+            {([["Último mes", 0], ["Últimos 12", 11], ["Últimos 24", 23], ["Desde 2017", -1]] as const).map(([label, k]) => {
+              const desde = k < 0 ? meses.primero : Math.max(meses.primero, restar(meses.ultimo, k));
+              const activo = periodo.desde === desde && periodo.hasta === meses.ultimo;
+              return (
+                <button key={label} type="button" onClick={() => cambiarPeriodo(desde, meses.ultimo)}
+                  className={`rounded-full border px-2.5 py-1 transition-colors ${activo ? "border-(--radar) text-(--radar) bg-(--radar-glow)" : "border-(--border) text-(--fg-muted) hover:text-(--fg)"}`}>
+                  {label}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      )}
 
       <div className="mt-8 space-y-4">
         {historial.length > 0 && vista.tipo !== "cargando" && (

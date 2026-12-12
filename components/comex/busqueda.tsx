@@ -468,7 +468,7 @@ function Fila2({ etiqueta, children, boton }: { etiqueta: string; children: Reac
   );
 }
 
-function MesAnio({ valor, anios, primero, ultimo, onChange }: { valor: number; anios: number[]; primero: number; ultimo: number; onChange: (v: number) => void }) {
+export function MesAnio({ valor, anios, primero, ultimo, onChange }: { valor: number; anios: number[]; primero: number; ultimo: number; onChange: (v: number) => void }) {
   const anio = Math.floor(valor / 100), mes = valor % 100;
   const fijar = (a: number, m: number) => onChange(Math.min(ultimo, Math.max(primero, a * 100 + m)));
   return (

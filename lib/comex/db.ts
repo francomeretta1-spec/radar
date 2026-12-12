@@ -23,6 +23,16 @@ export async function rangoPeriodos(db: Pool, rango: string | null): Promise<{ d
   const ultimo = rows[0]?.ultimo ?? null;
   if (!ultimo || !primero) return { desde: 0, hasta: 0, ultimo, primero };
   if (rango === "todo") return { desde: primero, hasta: ultimo, ultimo, primero };
+  // Rango a medida: "AAAAMM-AAAAMM" (De / a por mes y año).
+  const m2 = /^(\d{6})-(\d{6})$/.exec(rango ?? "");
+  if (m2) {
+    const ok = (v: number) => v % 100 >= 1 && v % 100 <= 12;
+    let d = Number(m2[1]), h = Number(m2[2]);
+    if (ok(d) && ok(h)) {
+      if (d > h) [d, h] = [h, d];
+      return { desde: Math.max(d, primero), hasta: Math.min(h, ultimo), ultimo, primero };
+    }
+  }
   const meses = rango === "24" ? 24 : 12;
   let a = Math.floor(ultimo / 100);
   let m = (ultimo % 100) - (meses - 1);
