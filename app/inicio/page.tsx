@@ -83,7 +83,7 @@ export default async function Inicio() {
       </section>
 
       <footer className="px-6 py-6 text-center text-xs text-(--fg-faint) border-t border-(--border)">
-        Radar · Datos de fuentes oficiales: BCRA (Central de Deudores) y ARCA.
+        Radar · Datos de fuentes oficiales: BCRA y ARCA.
       </footer>
     </main>
   );
