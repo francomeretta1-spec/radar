@@ -35,7 +35,7 @@ export default async function Inicio() {
             <Link href="/" className="rounded-lg bg-(--radar) px-4 py-2 text-sm font-medium text-white">Ir a Radar</Link>
           ) : (
             <>
-              <Link href="/login" className="px-3 py-2 text-sm text-(--fg-muted) hover:text-(--fg)">Ingresar</Link>
+              <Link href="/login" className="px-3 py-2 text-sm font-medium text-(--fg) hover:text-(--radar)">Iniciar sesión</Link>
               <Link href="/registro" className="rounded-lg bg-(--radar) px-4 py-2 text-sm font-medium text-white">Probar gratis</Link>
             </>
           )}
