@@ -565,6 +565,7 @@ function ResultadoVista({ res, filtros, pestana, setPestana, onAplicar, onMis, o
       onAplicar={(filas) => onAplicar("ncm", filas)}
       onVerRegistros={verRegistros("ncm")}
       onMis={(filas) => onMis("productos", filas)} mis="Agregar a Mis productos"
+      cantidad={(x) => x.cantidad ? { cantidad: x.cantidad, unidad: x.unidad ?? "", precio: x.precio } : null}
     />
   );
   const tablaImportadores = (compacta: boolean) => (
@@ -653,13 +654,17 @@ function ResultadoVista({ res, filtros, pestana, setPestana, onAplicar, onMis, o
   );
 }
 
+const SINGULAR: Record<string, string> = { unidades: "unidad", toneladas: "tonelada", pares: "par", litros: "litro", docenas: "docena", gramos: "gramo", quilates: "quilate", millares: "millar", hectolitros: "hectolitro", packs: "pack", gruesas: "gruesa", "kg brutos": "kg bruto" };
+const singular = (u: string) => SINGULAR[u] ?? u;
+
 type Orden = "fob" | "items" | "kg" | "usdKg" | "nombre";
 
-function TablaV<T extends Fila>({ titulo, filas, totales, compacta, nombre, texto, etiquetaTorta, aOpcion, onAplicar, onVerRegistros, onMis, mis }: {
+function TablaV<T extends Fila>({ titulo, filas, totales, compacta, nombre, texto, etiquetaTorta, aOpcion, onAplicar, onVerRegistros, onMis, mis, cantidad }: {
   titulo: string; filas: T[]; totales: Resultado["totales"]; compacta: boolean;
   nombre: (x: T) => React.ReactNode; texto: (x: T) => string; etiquetaTorta: (x: T) => string;
   aOpcion: (x: T) => Opcion; onAplicar: (filas: Opcion[]) => void; onVerRegistros: (o: Opcion) => void;
   onMis?: (filas: Opcion[]) => void; mis?: string;
+  cantidad?: (x: T) => { cantidad: number; unidad: string; precio: number | null } | null;
 }) {
   const porPagina = compacta ? 5 : 10;
   const [orden, setOrden] = useState<{ col: Orden; desc: boolean }>({ col: "fob", desc: true });
@@ -707,8 +712,8 @@ function TablaV<T extends Fila>({ titulo, filas, totales, compacta, nombre, text
               <th className={th + " text-right"}><button onClick={() => ordenar("items")} className="ml-auto flex items-center gap-1 uppercase">Registros {flecha("items")}</button></th>
               <th className={th + " text-right"}><button onClick={() => ordenar("fob")} className="ml-auto flex items-center gap-1 uppercase">Total US$ FOB {flecha("fob")}</button></th>
               <th className={th + " text-right"}>%</th>
-              {!compacta && <th className={th + " text-right"}><button onClick={() => ordenar("kg")} className="ml-auto flex items-center gap-1 uppercase" title="Solo ítems declarados en kilos o toneladas">Total kg {flecha("kg")}</button></th>}
-              {!compacta && <th className={th + " text-right"}><button onClick={() => ordenar("usdKg")} className="ml-auto flex items-center gap-1 uppercase">US$/kg {flecha("usdKg")}</button></th>}
+              {!compacta && <th className={th + " text-right"}><button onClick={() => ordenar("kg")} className="ml-auto flex items-center gap-1 uppercase" title="Solo ítems declarados en kilos o toneladas">{cantidad ? "Total kg / cant." : "Total kg"} {flecha("kg")}</button></th>}
+              {!compacta && <th className={th + " text-right"}><button onClick={() => ordenar("usdKg")} className="ml-auto flex items-center gap-1 uppercase">{cantidad ? "US$/kg / unid." : "US$/kg"} {flecha("usdKg")}</button></th>}
               <th className={th + " w-8 text-center"}>
                 <input
                   type="checkbox"
@@ -728,8 +733,19 @@ function TablaV<T extends Fila>({ titulo, filas, totales, compacta, nombre, text
                 </td>
                 <td className="px-2 py-2 text-right whitespace-nowrap">{numero(x.fob)}</td>
                 <td className="px-2 py-2 text-right whitespace-nowrap">{totales.fob > 0 ? `${numero((x.fob / totales.fob) * 100, 2)}%` : "—"}</td>
-                {!compacta && <td className="px-2 py-2 text-right whitespace-nowrap">{x.kg ? numero(x.kg) : "—"}</td>}
-                {!compacta && <td className="px-2 py-2 text-right whitespace-nowrap">{x.usdKg !== null ? numero(x.usdKg, 3) : "—"}</td>}
+                {!compacta && (() => {
+                  const c = !x.kg && cantidad ? cantidad(x) : null;
+                  return (
+                    <>
+                      <td className="px-2 py-2 text-right whitespace-nowrap" title={c ? "ARCA no publica el peso de este producto: es la cantidad declarada en su unidad" : undefined}>
+                        {x.kg ? numero(x.kg) : c ? <span className="text-(--fg-muted)">{numero(c.cantidad, 2)} {c.cantidad === 1 ? singular(c.unidad) : c.unidad}</span> : "—"}
+                      </td>
+                      <td className="px-2 py-2 text-right whitespace-nowrap">
+                        {x.usdKg !== null ? numero(x.usdKg, 3) : c && c.precio !== null ? <span className="text-(--fg-muted)">{numero(c.precio, 2)} <span className="text-[10px]">/ {singular(c.unidad)}</span></span> : "—"}
+                      </td>
+                    </>
+                  );
+                })()}
                 <td className="px-2 py-2 text-center">
                   <input
                     type="checkbox"

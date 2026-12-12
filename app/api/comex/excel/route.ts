@@ -52,14 +52,15 @@ function filaTitulos(ws: ExcelJS.Worksheet, titulos: string[], anchos: number[])
   ws.views = [{ state: "frozen", ySplit: 6 }];
 }
 
-type FilaResumen = { nombre: string; extra?: (string | null)[]; registros: number; fob: number; kg: number | null };
+type FilaResumen = { nombre: string; extra?: (string | null)[]; registros: number; fob: number; kg: number | null; cantidad?: number | null; unidad?: string | null; precio?: number | null };
 
 // Hoja de resumen: Nombre | (extras) | Total registros | Total US$ FOB | % | Total kg | US$ / kg, con totales.
-function hojaResumen(wb: ExcelJS.Workbook, nombreHoja: string, filtro: string, f: Filtros, titulo: string, extras: string[], filas: FilaResumen[]) {
+function hojaResumen(wb: ExcelJS.Workbook, nombreHoja: string, filtro: string, f: Filtros, titulo: string, extras: string[], filas: FilaResumen[], conCantidad = false) {
   const ws = wb.addWorksheet(nombreHoja);
   encabezado(ws, filtro, f);
   const k = extras.length;
-  filaTitulos(ws, [titulo, ...extras, "Total registros", "Total US$ FOB", "%", "Total kg", "US$ / kg"], [60, ...extras.map(() => 16), 14, 18, 10, 16, 12]);
+  filaTitulos(ws, [titulo, ...extras, "Total registros", "Total US$ FOB", "%", "Total kg", "US$ / kg", ...(conCantidad ? ["Cantidad (unidad declarada)", "Unidad", "US$ / unidad"] : [])],
+    [60, ...extras.map(() => 16), 14, 18, 10, 16, 12, ...(conCantidad ? [16, 12, 14] : [])]);
   const col = (i: number) => String.fromCharCode(65 + i); // A, B, ...
   const cReg = col(1 + k), cFob = col(2 + k), cPct = col(3 + k), cKg = col(4 + k), cUsdKg = col(5 + k);
   const primera = 7, ultima = primera + filas.length - 1, total = ultima + 1;
@@ -69,7 +70,16 @@ function hojaResumen(wb: ExcelJS.Workbook, nombreHoja: string, filtro: string, f
     ws.getCell(`${cPct}${r}`).value = { formula: `${cFob}${r}/${cFob}$${total}` };
     ws.getCell(`${cKg}${r}`).value = x.kg ?? null;
     ws.getCell(`${cUsdKg}${r}`).value = x.kg ? { formula: `${cFob}${r}/${cKg}${r}` } : null;
+    if (conCantidad && x.cantidad) {
+      ws.getCell(`${col(6 + k)}${r}`).value = x.cantidad;
+      ws.getCell(`${col(7 + k)}${r}`).value = x.unidad ?? null;
+      ws.getCell(`${col(8 + k)}${r}`).value = x.precio ?? null;
+    }
   });
+  if (conCantidad) {
+    ws.getColumn(col(6 + k)).numFmt = "#,##0.00";
+    ws.getColumn(col(8 + k)).numFmt = "#,##0.000";
+  }
   const t = ws.getRow(total);
   t.getCell(1).value = "Total";
   if (filas.length) {
@@ -93,7 +103,8 @@ function hojas(wb: ExcelJS.Workbook, tipo: Tipo, r: ResultadoBusqueda, filtro: s
   if (tipo === "resumen" || tipo === "partidas") {
     hojaResumen(wb, "Productos", filtro, f, "Descripción Partida Aduanera", [], r.partidas.map((x) => ({
       nombre: [x.codigo, x.descripcion].filter(Boolean).join(" "), registros: x.items, fob: x.fob, kg: x.kg,
-    })));
+      cantidad: x.cantidad, unidad: x.unidad, precio: x.precio,
+    })), true);
   }
   if (tipo === "resumen" || tipo === "importadores") {
     hojaResumen(wb, "Importadores", filtro, f, "Importador", ["CUIT"], r.importadores.map((x) => ({
