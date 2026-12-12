@@ -416,7 +416,7 @@ function normalizarNombre(s) {
   return s.toUpperCase().replace(/Ñ/g, "#").replace(/^\([^)]*\)\s*/, "").replace(/\s+/g, " ").trim();
 }
 // Subirlo cuando cambia la forma de cruzar nombres con el padrón: fuerza un nuevo cruce.
-const CRUCE_VERSION = 2;
+const CRUCE_VERSION = 3; // 3: además guarda el padrón de sociedades para buscar empresas por nombre
 
 // Segunda llave, más tolerante: solo letras y números ("S.A." = "SA", sin espacios ni puntos).
 function compactarNombre(s) {
@@ -448,11 +448,32 @@ async function asignarCuits(db) {
 
   const candidatos = [];
   let registros = 0;
+  // Padrón de sociedades (CUIT 30/33/34) para el buscador por razón social de RADAR.
+  // Se arma en una tabla nueva y al final reemplaza a la anterior. Personas humanas no se guardan.
+  await db.query("drop table if exists comex_padron_nuevo");
+  await db.query("create unlogged table comex_padron_nuevo (cuit text, denominacion text, imp_ganancias text, imp_iva text, empleador text)");
+  let sociedades = [];
+  let totalSociedades = 0;
+  const volcar = async () => {
+    if (!sociedades.length) return;
+    const l = sociedades;
+    sociedades = [];
+    await db.query(
+      "insert into comex_padron_nuevo select * from unnest($1::text[], $2::text[], $3::text[], $4::text[], $5::text[])",
+      [0, 1, 2, 3, 4].map((c) => l.map((f) => f[c])));
+  };
   const rl = readline.createInterface({ input: (await zip.abrir(archivo)).setEncoding("latin1"), crlfDelay: Infinity });
   for await (const linea of rl) {
     if (linea.length < 41) continue;
     registros++;
     const denominacion = linea.slice(11, 41);
+    const pre = linea.slice(0, 2);
+    if (pre === "30" || pre === "33" || pre === "34") {
+      sociedades.push([plano(linea.slice(0, 11)), plano(denominacion.trim().replace(/\s+/g, " ")), plano(linea.slice(41, 43).trim()),
+        plano(linea.slice(43, 45).trim()), plano(linea.slice(48, 49).trim())]);
+      totalSociedades++;
+      if (sociedades.length >= 20000) await volcar();
+    }
     const exactos = porNombre.get(normalizarNombre(denominacion)) ?? [];
     const parecidos = (porCompacto.get(compactarNombre(denominacion)) ?? []).filter((id) => !exactos.includes(id));
     if (!exactos.length && !parecidos.length) continue;
@@ -461,7 +482,24 @@ async function asignarCuits(db) {
     for (const id of exactos) candidatos.push([id, ...datos, true]);
     for (const id of parecidos) candidatos.push([id, ...datos, false]);
   }
+  await volcar();
   if (!local) fs.rmSync(destino, { force: true });
+
+  // Reemplaza el padrón de sociedades por el recién leído.
+  await db.query("alter table comex_padron_nuevo set logged");
+  await db.query("delete from comex_padron_nuevo a using comex_padron_nuevo b where a.cuit = b.cuit and a.ctid > b.ctid");
+  await db.query("alter table comex_padron_nuevo add primary key (cuit)");
+  await db.query("create index comex_padron_nuevo_trgm on comex_padron_nuevo using gin (denominacion gin_trgm_ops)");
+  await db.query("analyze comex_padron_nuevo");
+  await db.query("begin");
+  await db.query("drop table if exists comex_padron");
+  await db.query("alter table comex_padron_nuevo rename to comex_padron");
+  // Mismo nombre de índice que en esquema.sql, para que no se cree uno duplicado al reiniciar.
+  await db.query("alter index comex_padron_nuevo_trgm rename to comex_padron_denominacion_trgm");
+  await db.query("commit");
+  const lectura = await db.query("select 1 from pg_roles where rolname = 'radar_lectura'");
+  if (lectura.rowCount) await db.query("grant select on comex_padron to radar_lectura");
+  log(`Padrón: ${totalSociedades.toLocaleString("es-AR")} sociedades guardadas para buscar por nombre`);
 
   await db.query("begin");
   try {

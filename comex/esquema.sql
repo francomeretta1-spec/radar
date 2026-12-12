@@ -253,3 +253,14 @@ update comex_aduana set nombre = 'Bernardo de Irigoyen' where codigo = '082';
 -- create role radar_lectura login password 'CAMBIAR';
 -- grant usage on schema public to radar_lectura;
 -- grant select on all tables in schema public to radar_lectura;
+
+-- Padrón de sociedades de ARCA (CUIT 30/33/34): buscador por razón social de la página de inicio.
+-- Lo reemplaza entero el cruce del padrón (cargar.mjs --padron).
+create table if not exists comex_padron (
+  cuit text primary key,
+  denominacion text not null,
+  imp_ganancias text,
+  imp_iva text,
+  empleador text
+);
+create index if not exists comex_padron_denominacion_trgm on comex_padron using gin (denominacion gin_trgm_ops);

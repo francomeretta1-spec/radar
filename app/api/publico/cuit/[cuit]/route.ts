@@ -57,8 +57,11 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
     try {
       const q = await db.query<{ nombre: string }>("select nombre from comex_importador where cuit = $1 limit 1", [cuit]);
       importador = q.rows.length > 0;
-      // Si ARCA no respondió, el nombre publicado como importador sirve de referencia.
-      if (!denominacion && q.rows[0]) denominacion = q.rows[0].nombre.replace(/#/g, "Ñ");
+      // Si ARCA no respondió, sirven de referencia el padrón o el nombre publicado como importador.
+      if (!denominacion) {
+        const p = await db.query<{ denominacion: string }>("select denominacion from comex_padron where cuit = $1", [cuit]).catch(() => ({ rows: [] as { denominacion: string }[] }));
+        denominacion = p.rows[0]?.denominacion ?? (q.rows[0] ? q.rows[0].nombre.replace(/#/g, "Ñ") : null);
+      }
     } catch { /* base de comercio exterior no disponible */ }
   }
 

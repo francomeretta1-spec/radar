@@ -3,7 +3,10 @@ import Link from "next/link";
 import { createClient } from "@/lib/supabase/server";
 import { BuscadorPublico } from "@/components/inicio/buscador-publico";
 import { RadarSweep } from "@/components/radar-sweep";
-import { Landmark, FileCheck2, ShieldAlert, Ship, Gauge, FileDown } from "lucide-react";
+import { Landmark, FileCheck2, ShieldAlert, Ship, Check, TrendingUp, Sparkles } from "lucide-react";
+import { resumenPublico } from "@/lib/publico/resumen";
+
+export const revalidate = 21600;
 
 export const metadata: Metadata = {
   title: "Radar · Conocé a tu cliente antes de operar",
@@ -11,17 +14,27 @@ export const metadata: Metadata = {
 };
 
 const FUNCIONES = [
-  { icono: Landmark, titulo: "Riesgo crediticio en BCRA", texto: "Situación en cada banco, deuda de los últimos 24 meses y cheques rechazados." },
-  { icono: Gauge, titulo: "Score Radar", texto: "Una lectura propia del riesgo que pondera la deuda por entidad, no solo la peor calificación." },
-  { icono: FileCheck2, titulo: "Datos fiscales en ARCA", texto: "Estado del CUIT, impuestos, actividad, domicilio y antigüedad de la empresa." },
-  { icono: ShieldAlert, titulo: "Apócrifos y CUIT limitadas", texto: "Alerta si la empresa figura como apócrifa o en la base de contribuyentes no confiables." },
-  { icono: Ship, titulo: "Comercio exterior", texto: "Importaciones por empresa y exportaciones por producto desde 2017, al estilo de las plataformas de comex." },
-  { icono: FileDown, titulo: "Informe en PDF y Excel", texto: "Descargá el informe del CUIT o las tablas de comercio exterior para compartir." },
+  { icono: Landmark, titulo: "BCRA", texto: "Situación en cada banco, deuda de los últimos 24 meses, cheques rechazados y el Score Radar, que pondera la deuda por entidad." },
+  { icono: FileCheck2, titulo: "ARCA", texto: "Estado del CUIT, impuestos inscriptos, actividad, domicilio fiscal y antigüedad de la empresa." },
+  { icono: ShieldAlert, titulo: "Apócrifos", texto: "Alerta si la empresa figura como apócrifa o como CUIT limitada en la base de contribuyentes no confiables." },
+  { icono: Ship, titulo: "Comercio exterior", texto: "Qué importa, de dónde y por cuánto, mes a mes desde 2017. Exportaciones por producto, país y aduana." },
 ];
+
+const MESES = ["enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto", "septiembre", "octubre", "noviembre", "diciembre"];
+const mes = (p: number) => `${MESES[(p % 100) - 1]} ${Math.floor(p / 100)}`;
+const miles = (v: number) => v.toLocaleString("es-AR");
+function usd(v: number) {
+  if (v >= 1e9) return `USD ${(v / 1e9).toLocaleString("es-AR", { maximumFractionDigits: 1 })} mil M`;
+  if (v >= 1e6) return `USD ${(v / 1e6).toLocaleString("es-AR", { maximumFractionDigits: 1 })} M`;
+  return `USD ${Math.round(v / 1e3).toLocaleString("es-AR")} mil`;
+}
+// Precio del plan mensual: se define en Vercel (variable RADAR_PRECIO_MENSUAL, ej. "$25.000 + IVA").
+const PRECIO = process.env.RADAR_PRECIO_MENSUAL;
 
 export default async function Inicio() {
   const supabase = await createClient();
   const { data: { user } } = await supabase.auth.getUser();
+  const r = await resumenPublico();
 
   return (
     <main className="flex-1 flex flex-col">
@@ -55,17 +68,25 @@ export default async function Inicio() {
           <div className="mt-8 text-left">
             <BuscadorPublico logueado={!!user} />
           </div>
+          {r && (
+            <div className="mt-8 flex flex-wrap justify-center gap-x-8 gap-y-3 text-sm text-(--fg-muted)">
+              {r.empresas && r.empresas > 0 ? <span><strong className="text-(--fg) font-display text-lg">{miles(r.empresas)}</strong> empresas</span> : null}
+              <span><strong className="text-(--fg) font-display text-lg">{miles(r.importadores)}</strong> importadores identificados</span>
+              {r.primero && <span>Comercio exterior desde <strong className="text-(--fg)">{Math.floor(r.primero / 100)}</strong></span>}
+              {r.ultimo && <span>Actualizado a <strong className="text-(--fg)">{mes(r.ultimo)}</strong></span>}
+            </div>
+          )}
         </div>
       </section>
 
       <section className="px-6 py-14 border-t border-(--border) bg-(--surface)">
         <div className="max-w-5xl mx-auto">
-          <h2 className="font-display text-2xl font-semibold text-(--fg) text-center mb-10">Qué trae el informe completo</h2>
-          <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-5">
+          <h2 className="font-display text-2xl font-semibold text-(--fg) text-center mb-10">Qué incluye el informe</h2>
+          <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-5">
             {FUNCIONES.map((f) => (
               <div key={f.titulo} className="rounded-xl border border-(--border) bg-(--bg) p-5">
-                <f.icono size={22} className="text-(--radar) mb-3" />
-                <p className="font-medium text-(--fg) mb-1">{f.titulo}</p>
+                <f.icono size={26} className="text-(--radar) mb-3" />
+                <p className="font-display text-lg font-semibold text-(--fg) mb-1">{f.titulo}</p>
                 <p className="text-sm text-(--fg-muted)">{f.texto}</p>
               </div>
             ))}
@@ -73,12 +94,63 @@ export default async function Inicio() {
         </div>
       </section>
 
-      <section className="px-6 py-14 text-center">
-        <h2 className="font-display text-2xl font-semibold text-(--fg)">Probalo 15 días gratis</h2>
-        <p className="mt-2 text-sm text-(--fg-muted)">Creá tu cuenta con tu email y empezá a consultar. Sin tarjeta.</p>
-        <div className="mt-6 flex justify-center gap-3">
-          <Link href={user ? "/" : "/registro"} className="rounded-lg bg-(--radar) px-6 py-3 text-sm font-medium text-white">{user ? "Ir a Radar" : "Crear cuenta gratis"}</Link>
-          {!user && <Link href="/login" className="rounded-lg border border-(--border) px-6 py-3 text-sm text-(--fg-muted) hover:text-(--fg)">Ya tengo cuenta</Link>}
+      {r && r.ultimo && (r.ranking.length > 0 || r.nuevos.length > 0) && (
+        <section className="px-6 py-14">
+          <div className="max-w-5xl mx-auto">
+            <h2 className="font-display text-2xl font-semibold text-(--fg) text-center">Novedades de comercio exterior</h2>
+            <p className="mt-2 text-sm text-(--fg-muted) text-center">Importaciones de {mes(r.ultimo)}, según los datos de ARCA. Montos FOB.</p>
+            <div className="mt-8 grid md:grid-cols-2 gap-6">
+              {[
+                { titulo: "Ranking de importadores", icono: TrendingUp, filas: r.ranking },
+                { titulo: "Nuevos importadores del mes", icono: Sparkles, filas: r.nuevos },
+              ].filter((b) => b.filas.length).map((b) => (
+                <div key={b.titulo} className="rounded-xl border border-(--border) bg-(--surface) p-5">
+                  <p className="flex items-center gap-2 font-medium text-(--fg) mb-3"><b.icono size={18} className="text-(--radar)" /> {b.titulo}</p>
+                  <ol className="divide-y divide-(--border-soft)">
+                    {b.filas.map((x, i) => (
+                      <li key={x.nombre} className="flex items-center justify-between gap-3 py-2 text-sm">
+                        <span className="flex items-center gap-3 min-w-0"><span className="w-5 text-right text-(--fg-faint)">{i + 1}</span><span className="truncate text-(--fg)">{x.nombre}</span></span>
+                        <span className="text-(--fg-muted) whitespace-nowrap">{usd(x.fob)}</span>
+                      </li>
+                    ))}
+                  </ol>
+                </div>
+              ))}
+            </div>
+            <p className="mt-4 text-center text-sm">
+              <Link href={user ? "/comex" : "/registro"} className="text-(--radar) hover:underline">{user ? "Ver todo en Comercio exterior →" : "Creá tu cuenta para ver el detalle por producto, país y aduana →"}</Link>
+            </p>
+          </div>
+        </section>
+      )}
+
+      <section className="px-6 py-14 border-t border-(--border) bg-(--surface)">
+        <div className="max-w-4xl mx-auto">
+          <h2 className="font-display text-2xl font-semibold text-(--fg) text-center mb-10">Precios</h2>
+          <div className="grid md:grid-cols-2 gap-6">
+            <div className="rounded-2xl border border-(--border) bg-(--bg) p-7">
+              <p className="text-sm uppercase tracking-wider text-(--radar) font-semibold">Prueba gratis</p>
+              <p className="mt-2 font-display text-4xl font-semibold text-(--fg)">15 días</p>
+              <p className="mt-1 text-sm text-(--fg-muted)">Sin tarjeta. Al terminar, elegís si seguís.</p>
+              <ul className="mt-5 space-y-2 text-sm text-(--fg)">
+                {["Informe completo por CUIT", "Comercio exterior con todas las pestañas", "Descarga en PDF y Excel"].map((x) => (
+                  <li key={x} className="flex gap-2"><Check size={16} className="text-(--ok) mt-0.5" /> {x}</li>
+                ))}
+              </ul>
+              <Link href={user ? "/" : "/registro"} className="mt-6 block rounded-lg border border-(--radar) px-5 py-3 text-center text-sm font-medium text-(--radar) hover:bg-(--radar-glow)">{user ? "Ir a Radar" : "Empezar gratis"}</Link>
+            </div>
+            <div className="rounded-2xl border-2 border-(--radar) bg-(--bg) p-7 shadow-lg">
+              <p className="text-sm uppercase tracking-wider text-(--radar) font-semibold">Plan mensual</p>
+              <p className="mt-2 font-display text-4xl font-semibold text-(--fg)">{PRECIO ?? "Próximamente"}</p>
+              <p className="mt-1 text-sm text-(--fg-muted)">{PRECIO ? "por mes" : "Estamos definiendo el precio."}</p>
+              <ul className="mt-5 space-y-2 text-sm text-(--fg)">
+                {["Consultas de CUIT todos los meses", "Informe con IA", "Comercio exterior desde 2017", "Mis búsquedas, productos e importadores"].map((x) => (
+                  <li key={x} className="flex gap-2"><Check size={16} className="text-(--ok) mt-0.5" /> {x}</li>
+                ))}
+              </ul>
+              <Link href={user ? "/" : "/registro"} className="mt-6 block rounded-lg bg-(--radar) px-5 py-3 text-center text-sm font-medium text-white">{user ? "Ir a Radar" : "Crear cuenta"}</Link>
+            </div>
+          </div>
         </div>
       </section>
 
