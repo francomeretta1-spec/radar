@@ -187,7 +187,7 @@ export function ComexExplorer() {
         <input
           value={texto}
           onChange={(e) => setTexto(e.target.value)}
-          placeholder={modo === "importador" ? "Nombre o CUIT de la empresa, ej. Papelera San Andrés" : "Posición arancelaria, ej. 4703 o 4703.29.00"}
+          placeholder={modo === "importador" ? "Nombre o CUIT de la empresa importadora" : "Posición arancelaria, ej. 8471 o 8471.30.12"}
           aria-label={modo === "importador" ? "Nombre del importador" : "Posición arancelaria"}
           className="flex-1 rounded-md bg-(--surface) border border-(--border) px-4 py-3 text-base text-(--fg) placeholder:text-(--fg-faint) focus:border-(--radar-dim) transition-colors"
         />

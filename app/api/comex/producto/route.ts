@@ -10,7 +10,7 @@ export async function GET(request: NextRequest) {
   const db = ctx.db;
   const ncm = normalizarNcm(request.nextUrl.searchParams.get("ncm") ?? "");
   if (!ncm || ncm.replace(/\D/g, "").length < 4) {
-    return NextResponse.json({ error: "Ingresá una posición arancelaria de al menos 4 dígitos (ej. 4703 o 4703.29.00)." }, { status: 400 });
+    return NextResponse.json({ error: "Ingresá una posición arancelaria de al menos 4 dígitos (ej. 8471 o 8471.30.12)." }, { status: 400 });
   }
   const r = await rangoPeriodos(db, request.nextUrl.searchParams.get("rango"));
   const args = [ncm + "%", r.desde, r.hasta];

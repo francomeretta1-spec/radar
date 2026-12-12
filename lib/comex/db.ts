@@ -40,7 +40,7 @@ export async function rangoPeriodos(db: Pool, rango: string | null): Promise<{ d
   return { desde: Math.max(a * 100 + m, primero), hasta: ultimo, ultimo, primero };
 }
 
-// Acepta 4703, 470329, 47032900, 4703.29.00 y devuelve el prefijo con el formato de ARCA.
+// Acepta 8471, 847130, 84713012, 8471.30.12 y devuelve el prefijo con el formato de ARCA.
 export function normalizarNcm(raw: string): string | null {
   const d = raw.replace(/\D/g, "");
   if (d.length < 2 || d.length > 11) return null;

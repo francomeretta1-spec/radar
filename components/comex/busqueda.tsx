@@ -313,7 +313,7 @@ export function BusquedaComex({ onImportador, onProducto }: { onImportador: (id:
               value={palabraTexto}
               onChange={(e) => setPalabraTexto(e.target.value)}
               onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); agregarAFiltros(); } }}
-              placeholder={op.descripciones ? "Palabras del producto como figuran en la nomenclatura, ej. celulosa, notebook" : "Disponible cuando se cargue la nomenclatura de productos"}
+              placeholder={op.descripciones ? "Palabras del producto como figuran en la nomenclatura, ej. notebook, neumáticos" : "Disponible cuando se cargue la nomenclatura de productos"}
               disabled={!op.descripciones}
               className={inputCls + " disabled:opacity-50"}
             />
@@ -326,7 +326,7 @@ export function BusquedaComex({ onImportador, onProducto }: { onImportador: (id:
               value={ncmTexto}
               onChange={(e) => setNcmTexto(e.target.value)}
               onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); agregarAFiltros(); } }}
-              placeholder="Código de la partida o sus primeros dígitos, ej. 4703 o 4703.29.00"
+              placeholder="Código de la partida o sus primeros dígitos, ej. 8471 o 8471.30.12"
               className={inputCls}
             />
           </Fila2>

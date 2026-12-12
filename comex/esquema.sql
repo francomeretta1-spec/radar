@@ -95,7 +95,7 @@ create index if not exists comex_impo_agregado_total_ncm on comex_impo_agregado_
 create table if not exists comex_impo (
   periodo integer not null,            -- AAAAMM, ej. 202610
   importador_id integer not null references comex_importador(id),
-  ncm text not null,                   -- posición arancelaria, ej. 4703.29.00
+  ncm text not null,                   -- posición arancelaria, ej. 8471.30.12
   pais_origen text not null,           -- código de país de ARCA
   aduana text not null,                -- código de aduana de ARCA
   via text not null,                   -- código de medio de transporte de ARCA
