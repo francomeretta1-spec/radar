@@ -1,13 +1,15 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Search, X, Plus, Download, Bookmark, Filter } from "lucide-react";
+import { Search, X, Bookmark, FileSpreadsheet, ArrowDownUp, ArrowDown, ArrowUp, RotateCcw, Trash2 } from "lucide-react";
 import { Card } from "@/components/ui/card";
 import { Cell, Pie, PieChart, ResponsiveContainer, Tooltip } from "recharts";
-import { Kpis, GraficoMensual, MESES, periodoLabel, usd, numero, nombreLegible, cuitLegible, DescNcm, type Mes } from "@/components/comex/comun";
+import { GraficoMensual, MESES, periodoLabel, usd, numero, nombreLegible, cuitLegible, DescNcm, type Mes } from "@/components/comex/comun";
 
-// Búsqueda combinada al estilo de las plataformas de comercio exterior: se suman criterios
-// (producto, importador, país, vía, aduana) y un rango de meses, y el resultado se abre en tablas.
+// Búsqueda combinada con el flujo de las plataformas de comercio exterior (tipo Veritrade):
+// se cargan criterios con "Agregar a filtros", se elige el rango de meses y el resultado se abre
+// en pestañas (Resumen, Productos, Importadores, Países, Vías, Aduanas y Detalle), cada una con
+// tabla ordenable, casillas para "Aplicar filtros", torta y descarga a Excel.
 
 type Opcion = { codigo: string; nombre: string };
 type Opciones = {
@@ -28,15 +30,18 @@ type Filtros = {
   desde: number;
   hasta: number;
 };
+type Campo = "ncm" | "imp" | "pais" | "via" | "aduana";
 
 type Fila = { codigo: string; nombre: string; fob: number; items: number; importadores?: number; kg: number | null; usdKg: number | null };
+type FilaPartida = Fila & { descripcion: string | null; unidad: string | null; cantidad: number | null; precio: number | null };
+type FilaImportador = Fila & { id: number; cuit: string | null; partidas: number; desde: number; hasta: number };
 type Resultado = {
   totales: { fob: number; items: number; importadores: number; partidas: number; kg: number | null; usdKg: number | null };
   porMes: Mes[];
   posicionesPorPalabra: number | null;
-  partidas: (Fila & { descripcion: string | null; unidad: string | null; cantidad: number | null; precio: number | null })[];
+  partidas: FilaPartida[];
   paises: Fila[];
-  importadores: (Fila & { id: number; cuit: string | null; partidas: number; desde: number; hasta: number })[];
+  importadores: FilaImportador[];
   vias: Fila[];
   aduanas: Fila[];
 };
@@ -48,10 +53,12 @@ type Registro = {
 };
 type Registros = { total: number; pagina: number; porPagina: number; maxDescarga: number; registros: Registro[] };
 
-type Pestana = "partidas" | "paises" | "importadores" | "vias" | "aduanas" | "registros";
+type Pestana = "resumen" | "partidas" | "importadores" | "paises" | "vias" | "aduanas" | "registros";
 type Guardada = { nombre: string; filtros: Filtros };
 
 const GUARDADAS = "radar-comex-busquedas";
+const MIS_PRODUCTOS = "radar-comex-mis-productos";
+const MIS_IMPORTADORES = "radar-comex-mis-importadores";
 
 function mesesEntre(desde: number, hasta: number) {
   const out: number[] = [];
@@ -86,39 +93,72 @@ function query(f: Filtros) {
   return sp.toString();
 }
 
+function leer<T>(clave: string, defecto: T): T {
+  try { return JSON.parse(localStorage.getItem(clave) ?? "") as T; } catch { return defecto; }
+}
+
+function sumar(f0: Filtros, campo: Campo, valores: Opcion[]): Filtros {
+  if (campo === "ncm") {
+    const nuevos = valores.map((v) => v.codigo).filter((c) => !f0.ncm.includes(c));
+    return { ...f0, ncm: [...f0.ncm, ...nuevos] };
+  }
+  const nuevos = valores.filter((v) => !f0[campo].some((x) => x.codigo === v.codigo));
+  return { ...f0, [campo]: [...f0[campo], ...nuevos] };
+}
+
 const inputCls = "w-full rounded-md bg-(--surface) border border-(--border) px-3 py-2 text-sm text-(--fg) placeholder:text-(--fg-faint) focus:border-(--radar-dim) transition-colors";
+const botonSec = "rounded-md border border-(--border) px-3 py-2 text-sm text-(--fg-muted) hover:text-(--fg) hover:border-(--radar-dim) transition-colors";
+
+const ETIQUETAS: Record<Campo | "palabra", string> = {
+  palabra: "Descripción", ncm: "Partida", imp: "Importador", pais: "País de origen", via: "Vía", aduana: "Aduana",
+};
 
 export function BusquedaComex({ onImportador, onProducto }: { onImportador: (id: number) => void; onProducto: (ncm: string) => void }) {
   const [op, setOp] = useState<Opciones | null>(null);
   const [errorOp, setErrorOp] = useState<string | null>(null);
   const [f, setF] = useState<Filtros>({ palabra: "", ncm: [], imp: [], pais: [], via: [], aduana: [], desde: 0, hasta: 0 });
+  const [palabraTexto, setPalabraTexto] = useState("");
   const [ncmTexto, setNcmTexto] = useState("");
   const [impTexto, setImpTexto] = useState("");
+  const [impElegido, setImpElegido] = useState<Opcion | null>(null);
   const [impSugerencias, setImpSugerencias] = useState<Opcion[]>([]);
+  const [seleccion, setSeleccion] = useState<Set<string>>(new Set());
   const [estado, setEstado] = useState<"inicio" | "cargando" | "listo" | "error">("inicio");
   const [error, setError] = useState("");
   const [res, setRes] = useState<Resultado | null>(null);
   const [buscado, setBuscado] = useState<Filtros | null>(null);
-  const [pestana, setPestana] = useState<Pestana>("partidas");
+  const [pestana, setPestana] = useState<Pestana>("resumen");
   const [guardadas, setGuardadas] = useState<Guardada[]>([]);
+  const [misProductos, setMisProductos] = useState<Opcion[]>([]);
+  const [misImportadores, setMisImportadores] = useState<Opcion[]>([]);
+  const [panel, setPanel] = useState<"productos" | "importadores" | null>(null);
+  const [aviso, setAviso] = useState<string | null>(null);
 
   useEffect(() => {
     fetch("/api/comex/opciones").then(async (r) => {
-      const body = await r.json();
+      const body = await r.json().catch(() => ({ error: `Error del servidor (${r.status}).` }));
       if (!r.ok) { setErrorOp(body.error || "No se pudo cargar la búsqueda."); return; }
       setOp(body);
       const ultimo = body.meses.ultimo as number | null;
-      if (ultimo) setF((x) => ({ ...x, desde: restarMeses(ultimo, 11), hasta: ultimo }));
+      if (ultimo) setF((x) => ({ ...x, desde: ultimo, hasta: ultimo }));
     }).catch(() => setErrorOp("No se pudo cargar la búsqueda."));
-    try { setGuardadas(JSON.parse(localStorage.getItem(GUARDADAS) ?? "[]")); } catch { /* nada guardado */ }
+    setGuardadas(leer(GUARDADAS, []));
+    setMisProductos(leer(MIS_PRODUCTOS, []));
+    setMisImportadores(leer(MIS_IMPORTADORES, []));
   }, []);
+
+  useEffect(() => {
+    if (!aviso) return;
+    const t = setTimeout(() => setAviso(null), 3500);
+    return () => clearTimeout(t);
+  }, [aviso]);
 
   // Sugerencias de importador mientras se escribe.
   const temporizador = useRef<ReturnType<typeof setTimeout> | null>(null);
   useEffect(() => {
     if (temporizador.current) clearTimeout(temporizador.current);
     const q = impTexto.trim();
-    if (q.length < 3) { setImpSugerencias([]); return; }
+    if (q.length < 3 || (impElegido && impElegido.nombre === impTexto)) { setImpSugerencias([]); return; }
     temporizador.current = setTimeout(async () => {
       try {
         const r = await fetch(`/api/comex/importadores?q=${encodeURIComponent(q)}&rango=todo`);
@@ -128,53 +168,67 @@ export function BusquedaComex({ onImportador, onProducto }: { onImportador: (id:
         })));
       } catch { /* sin sugerencias */ }
     }, 300);
-  }, [impTexto]);
+  }, [impTexto, impElegido]);
 
-  const meses = useMemo(() => (op?.meses.primero && op.meses.ultimo ? mesesEntre(op.meses.primero, op.meses.ultimo).reverse() : []), [op]);
+  // Pasa a la lista de filtros lo que esté escrito en los campos.
+  function agregarAFiltros(f0: Filtros = f): Filtros {
+    let nf = f0;
+    if (palabraTexto.trim()) nf = { ...nf, palabra: palabraTexto.trim() };
+    const d = ncmTexto.replace(/\D/g, "");
+    if (d.length >= 2) nf = sumar(nf, "ncm", [{ codigo: ncmTexto.trim(), nombre: ncmTexto.trim() }]);
+    const imp = impElegido ?? (impSugerencias.length === 1 ? impSugerencias[0] : null);
+    if (imp) nf = sumar(nf, "imp", [{ codigo: imp.codigo, nombre: imp.nombre.split(" · ")[0] }]);
+    else if (impTexto.trim().length >= 3) setAviso("Elegí el importador de la lista que aparece al escribir.");
+    setPalabraTexto(""); setNcmTexto("");
+    if (imp) { setImpTexto(""); setImpElegido(null); setImpSugerencias([]); }
+    setF(nf);
+    return nf;
+  }
 
-  async function buscar(filtros: Filtros = f) {
+  async function buscar(filtros: Filtros, destino?: Pestana) {
     if (!filtros.desde) return;
     setF(filtros);
     setEstado("cargando");
     try {
       const r = await fetch(`/api/comex/buscar?${query(filtros)}`);
-      const body = await r.json().catch(() => ({ error: r.status === 504 ? "La base de comercio exterior no respondió a tiempo (probablemente el puerto del servidor está bloqueado)." : `Error del servidor (${r.status}).` }));
+      const body = await r.json().catch(() => ({ error: r.status === 504 ? "La base de comercio exterior no respondió a tiempo. Probá con menos meses o sumá un filtro." : `Error del servidor (${r.status}).` }));
       if (!r.ok) { setError(body.error || "Ocurrió un error."); setEstado("error"); return; }
       setRes(body);
       setBuscado(filtros);
       setEstado("listo");
-      if (pestana === "registros") setPestana("partidas");
+      setPestana(destino ?? (pestana === "registros" ? "resumen" : pestana));
     } catch {
       setError("No se pudo completar la búsqueda. Probá de nuevo.");
       setEstado("error");
     }
   }
 
-  function agregarNcm() {
-    const d = ncmTexto.replace(/\D/g, "");
-    if (d.length < 2) return;
-    if (!f.ncm.includes(ncmTexto.trim())) setF({ ...f, ncm: [...f.ncm, ncmTexto.trim()] });
-    setNcmTexto("");
+  // "Aplicar filtros" desde las tablas: suma las filas marcadas y vuelve a buscar.
+  function aplicar(campo: Campo, filas: Opcion[], destino?: Pestana) {
+    if (!filas.length) { setAviso("Marcá al menos una fila con la casilla de la derecha."); return; }
+    let base = buscado ?? f;
+    if (campo === "ncm") {
+      // Una posición elegida reemplaza a la palabra y a los prefijos que la contienen.
+      const codigos = filas.map((x) => x.codigo.replace(/\D/g, ""));
+      base = { ...base, palabra: "", ncm: base.ncm.filter((x) => !codigos.some((c) => c.startsWith(x.replace(/\D/g, "")))) };
+    }
+    buscar(sumar(base, campo, filas), destino);
   }
 
-  function agregar(campo: "imp" | "pais" | "via" | "aduana", o: Opcion, f0: Filtros = f): Filtros {
-    if (f0[campo].some((x) => x.codigo === o.codigo)) return f0;
-    return { ...f0, [campo]: [...f0[campo], o] };
+  function quitarSeleccionados() {
+    const nf = { ...f };
+    if (seleccion.has("palabra:")) nf.palabra = "";
+    nf.ncm = f.ncm.filter((x) => !seleccion.has(`ncm:${x}`));
+    for (const c of ["imp", "pais", "via", "aduana"] as const) nf[c] = f[c].filter((x) => !seleccion.has(`${c}:${x.codigo}`));
+    setF(nf);
+    setSeleccion(new Set());
   }
 
-  // "Afinar": suma al filtro la fila elegida de una tabla y vuelve a buscar.
-  function afinar(p: Pestana, fila: Fila) {
-    const base = buscado ?? f;
-    if (p === "partidas") buscar({ ...base, ncm: base.ncm.includes(fila.codigo) ? base.ncm : [...base.ncm.filter((x) => !fila.codigo.replace(/\D/g, "").startsWith(x.replace(/\D/g, ""))), fila.codigo], palabra: "" });
-    if (p === "paises") buscar(agregar("pais", { codigo: fila.codigo, nombre: fila.nombre }, base));
-    if (p === "importadores") buscar(agregar("imp", { codigo: fila.codigo, nombre: nombreLegible(fila.nombre) }, base));
-    if (p === "vias") buscar(agregar("via", { codigo: fila.codigo, nombre: fila.nombre }, base));
-    if (p === "aduanas") buscar(agregar("aduana", { codigo: fila.codigo, nombre: fila.nombre }, base));
-  }
-
-  function limpiar() {
-    setF((x) => ({ ...x, palabra: "", ncm: [], imp: [], pais: [], via: [], aduana: [] }));
-    setRes(null); setBuscado(null); setEstado("inicio");
+  function restablecer() {
+    const ultimo = op?.meses.ultimo ?? 0;
+    setF({ palabra: "", ncm: [], imp: [], pais: [], via: [], aduana: [], desde: ultimo, hasta: ultimo });
+    setPalabraTexto(""); setNcmTexto(""); setImpTexto(""); setImpElegido(null); setSeleccion(new Set());
+    setRes(null); setBuscado(null); setEstado("inicio"); setPestana("resumen");
   }
 
   function guardar() {
@@ -194,21 +248,177 @@ export function BusquedaComex({ onImportador, onProducto }: { onImportador: (id:
   }
 
   function usarGuardada(g: Guardada) {
-    // Mantiene la misma cantidad de meses pero corrida al último mes disponible.
-    const ultimo = op?.meses.ultimo;
-    const largo = mesesEntre(g.filtros.desde, g.filtros.hasta).length;
-    const filtros = ultimo && g.filtros.hasta < ultimo ? { ...g.filtros, hasta: ultimo, desde: restarMeses(ultimo, largo - 1) } : g.filtros;
-    buscar(filtros);
+    buscar(g.filtros);
   }
+
+  function agregarAMis(tipo: "productos" | "importadores", filas: Opcion[]) {
+    if (!filas.length) { setAviso("Marcá al menos una fila con la casilla de la derecha."); return; }
+    const [lista, set, clave] = tipo === "productos" ? [misProductos, setMisProductos, MIS_PRODUCTOS] as const : [misImportadores, setMisImportadores, MIS_IMPORTADORES] as const;
+    const nueva = [...lista, ...filas.filter((x) => !lista.some((y) => y.codigo === x.codigo))];
+    set(nueva);
+    localStorage.setItem(clave, JSON.stringify(nueva));
+    setAviso(`${filas.length === 1 ? "Se agregó 1" : `Se agregaron ${filas.length}`} a Mis ${tipo}.`);
+  }
+
+  function quitarDeMis(tipo: "productos" | "importadores", codigos: string[]) {
+    const [lista, set, clave] = tipo === "productos" ? [misProductos, setMisProductos, MIS_PRODUCTOS] as const : [misImportadores, setMisImportadores, MIS_IMPORTADORES] as const;
+    const nueva = lista.filter((x) => !codigos.includes(x.codigo));
+    set(nueva);
+    localStorage.setItem(clave, JSON.stringify(nueva));
+  }
+
+  const anios = useMemo(() => {
+    if (!op?.meses.primero || !op.meses.ultimo) return [];
+    const out: number[] = [];
+    for (let a = Math.floor(op.meses.ultimo / 100); a >= Math.floor(op.meses.primero / 100); a--) out.push(a);
+    return out;
+  }, [op]);
 
   if (errorOp) return <p className="text-sm text-(--danger) py-6">{errorOp}</p>;
   if (!op) return <p className="text-sm text-(--fg-muted) py-10 text-center">Cargando…</p>;
-  if (!op.meses.ultimo) return <p className="text-sm text-(--fg-muted) py-10 text-center">Todavía no hay meses cargados en la base.</p>;
+  if (!op.meses.ultimo || !op.meses.primero) return <p className="text-sm text-(--fg-muted) py-10 text-center">Todavía no hay meses cargados en la base.</p>;
 
-  const hayCriterio = f.palabra.trim() || f.ncm.length || f.imp.length || f.pais.length || f.via.length || f.aduana.length;
+  const lineasFiltro: { clave: string; etiqueta: string; texto: string }[] = [
+    ...(f.palabra ? [{ clave: "palabra:", etiqueta: ETIQUETAS.palabra, texto: f.palabra }] : []),
+    ...f.ncm.map((x) => ({ clave: `ncm:${x}`, etiqueta: ETIQUETAS.ncm, texto: x })),
+    ...f.imp.map((x) => ({ clave: `imp:${x.codigo}`, etiqueta: ETIQUETAS.imp, texto: x.nombre })),
+    ...f.pais.map((x) => ({ clave: `pais:${x.codigo}`, etiqueta: ETIQUETAS.pais, texto: x.nombre })),
+    ...f.via.map((x) => ({ clave: `via:${x.codigo}`, etiqueta: ETIQUETAS.via, texto: x.nombre })),
+    ...f.aduana.map((x) => ({ clave: `aduana:${x.codigo}`, etiqueta: ETIQUETAS.aduana, texto: x.nombre })),
+  ];
+
+  const primero = op.meses.primero, ultimo = op.meses.ultimo;
 
   return (
     <div className="space-y-4">
+      <Card>
+        <form onSubmit={(e) => { e.preventDefault(); buscar(agregarAFiltros()); }} className="space-y-3">
+          <Fila2 etiqueta="País de origen">
+            <select
+              value=""
+              onChange={(e) => { const o = op.paises.find((x) => x.codigo === e.target.value); if (o) setF(sumar(f, "pais", [o])); }}
+              className={inputCls}
+            >
+              <option value="">{f.pais.length ? "Agregar otro país…" : "Todos los países"}</option>
+              {op.paises.filter((o) => !f.pais.some((x) => x.codigo === o.codigo)).map((o) => <option key={o.codigo} value={o.codigo}>{o.nombre}</option>)}
+            </select>
+          </Fila2>
+
+          <Fila2 etiqueta="Descripción" boton={
+            <button type="button" onClick={() => agregarAFiltros()} className="w-full rounded-md bg-(--radar) text-white px-3 py-2 text-sm font-medium hover:opacity-90">Agregar a filtros</button>
+          }>
+            <input
+              value={palabraTexto}
+              onChange={(e) => setPalabraTexto(e.target.value)}
+              onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); agregarAFiltros(); } }}
+              placeholder={op.descripciones ? "Palabras del producto como figuran en la nomenclatura, ej. celulosa, notebook" : "Disponible cuando se cargue la nomenclatura de productos"}
+              disabled={!op.descripciones}
+              className={inputCls + " disabled:opacity-50"}
+            />
+          </Fila2>
+
+          <Fila2 etiqueta="Partida aduanera" boton={
+            <button type="button" onClick={() => setPanel(panel === "productos" ? null : "productos")} className={botonSec + " w-full"}>Mis productos{misProductos.length ? ` (${misProductos.length})` : ""}</button>
+          }>
+            <input
+              value={ncmTexto}
+              onChange={(e) => setNcmTexto(e.target.value)}
+              onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); agregarAFiltros(); } }}
+              placeholder="Código de la partida o sus primeros dígitos, ej. 4703 o 4703.29.00"
+              className={inputCls}
+            />
+          </Fila2>
+
+          <Fila2 etiqueta="Importador" boton={
+            <button type="button" onClick={() => setPanel(panel === "importadores" ? null : "importadores")} className={botonSec + " w-full"}>Mis importadores{misImportadores.length ? ` (${misImportadores.length})` : ""}</button>
+          }>
+            <div className="relative">
+              <input
+                value={impTexto}
+                onChange={(e) => { setImpTexto(e.target.value); setImpElegido(null); }}
+                onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); agregarAFiltros(); } }}
+                placeholder="Nombre o CUIT de la empresa importadora"
+                className={inputCls}
+              />
+              {impSugerencias.length > 0 && !impElegido && (
+                <ul className="absolute z-10 mt-1 w-full rounded-md border border-(--border) bg-(--surface-raised) shadow-lg max-h-64 overflow-y-auto">
+                  {impSugerencias.map((s) => (
+                    <li key={s.codigo}>
+                      <button
+                        type="button"
+                        onClick={() => { setF(sumar(f, "imp", [{ codigo: s.codigo, nombre: s.nombre.split(" · ")[0] }])); setImpTexto(""); setImpElegido(null); setImpSugerencias([]); }}
+                        className="w-full text-left px-3 py-2 text-sm hover:bg-(--surface)"
+                      >
+                        {s.nombre}
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
+          </Fila2>
+
+          {panel && (
+            <MiLista
+              titulo={panel === "productos" ? "Mis productos" : "Mis importadores"}
+              items={panel === "productos" ? misProductos : misImportadores}
+              vacio={panel === "productos"
+                ? "Todavía no guardaste productos. Marcalos en la pestaña Productos de un resultado y tocá \"Agregar a Mis productos\"."
+                : "Todavía no guardaste importadores. Marcalos en la pestaña Importadores de un resultado y tocá \"Agregar a Mis importadores\"."}
+              onUsar={(items) => { setF(sumar(f, panel === "productos" ? "ncm" : "imp", items)); setPanel(null); }}
+              onQuitar={(codigos) => quitarDeMis(panel, codigos)}
+              onCerrar={() => setPanel(null)}
+            />
+          )}
+
+          {lineasFiltro.length > 0 && (
+            <Fila2 etiqueta="Filtros" boton={
+              <button type="button" disabled={!seleccion.size} onClick={quitarSeleccionados} className={botonSec + " w-full disabled:opacity-40"}>Eliminar seleccionados</button>
+            }>
+              <ul className="rounded-md border border-(--border) bg-(--surface) max-h-40 overflow-y-auto divide-y divide-(--border-soft)">
+                {lineasFiltro.map((l) => (
+                  <li key={l.clave} className="flex items-center gap-2 px-3 py-1.5 text-sm">
+                    <input
+                      type="checkbox"
+                      checked={seleccion.has(l.clave)}
+                      onChange={(e) => { const s = new Set(seleccion); if (e.target.checked) s.add(l.clave); else s.delete(l.clave); setSeleccion(s); }}
+                      aria-label={`Seleccionar ${l.texto}`}
+                    />
+                    <span className="text-(--fg-faint)">[{l.etiqueta}]</span>
+                    <span className="text-(--fg) truncate">{l.texto}</span>
+                  </li>
+                ))}
+              </ul>
+            </Fila2>
+          )}
+
+          <p className="text-xs text-(--radar) pt-1">
+            Información disponible desde {mesLargo(primero)} hasta {mesLargo(ultimo)}.
+            {op.meses.primeroDetalle ? <span className="text-(--fg-faint)"> El detalle por importador empieza en {mesLargo(op.meses.primeroDetalle)} (ARCA no lo publicó para casi todo 2017 y 2018).</span> : null}
+          </p>
+
+          <div className="flex flex-wrap items-center gap-3">
+            <span className="text-sm text-(--fg-muted)">De</span>
+            <MesAnio valor={f.desde} anios={anios} primero={primero} ultimo={ultimo} onChange={(v) => setF({ ...f, desde: v, hasta: Math.max(v, f.hasta) })} />
+            <span className="text-sm text-(--fg-muted)">a</span>
+            <MesAnio valor={f.hasta} anios={anios} primero={primero} ultimo={ultimo} onChange={(v) => setF({ ...f, hasta: v, desde: Math.min(v, f.desde) })} />
+            <div className="flex gap-1 text-xs">
+              {[["Último mes", 0], ["Últimos 3", 2], ["Últimos 12", 11]].map(([label, k]) => (
+                <button key={label} type="button" onClick={() => setF({ ...f, hasta: ultimo, desde: Math.max(primero, restarMeses(ultimo, k as number)) })} className="rounded-full border border-(--border) px-2.5 py-1 text-(--fg-muted) hover:text-(--fg)">{label}</button>
+              ))}
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2 pt-1">
+            <button type="submit" disabled={estado === "cargando"} className="flex items-center gap-2 rounded-md bg-(--radar) text-white px-6 py-2 text-sm font-medium disabled:opacity-60">
+              <Search size={16} /> Buscar
+            </button>
+            <button type="button" onClick={restablecer} className={botonSec + " flex items-center gap-1.5"}><RotateCcw size={14} /> Restablecer buscador</button>
+            {aviso && <span className="text-xs text-(--fg-muted)">{aviso}</span>}
+          </div>
+        </form>
+      </Card>
+
       {guardadas.length > 0 && (
         <div className="flex flex-wrap items-center gap-2">
           <span className="text-xs text-(--fg-faint)">Mis búsquedas:</span>
@@ -221,92 +431,9 @@ export function BusquedaComex({ onImportador, onProducto }: { onImportador: (id:
         </div>
       )}
 
-      <Card title="Buscar importaciones">
-        <form onSubmit={(e) => { e.preventDefault(); buscar(); }} className="space-y-3">
-          <Campo etiqueta="Descripción del producto">
-            <input
-              value={f.palabra}
-              onChange={(e) => setF({ ...f, palabra: e.target.value })}
-              placeholder={op.descripciones ? "Palabras como aparecen en la nomenclatura, ej. notebook, celulosa" : "Disponible cuando se cargue la nomenclatura de productos"}
-              disabled={!op.descripciones}
-              className={inputCls + " disabled:opacity-50"}
-            />
-          </Campo>
-
-          <Campo etiqueta="Posición arancelaria">
-            <div className="flex gap-2">
-              <input
-                value={ncmTexto}
-                onChange={(e) => setNcmTexto(e.target.value)}
-                onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); agregarNcm(); } }}
-                placeholder="Capítulo, partida o posición, ej. 8471 o 8471.30.12"
-                className={inputCls}
-              />
-              <button type="button" onClick={agregarNcm} className="shrink-0 flex items-center gap-1 rounded-md border border-(--border) px-3 text-sm text-(--fg-muted) hover:text-(--fg)">
-                <Plus size={14} /> Agregar
-              </button>
-            </div>
-            <Chips valores={f.ncm.map((x) => ({ codigo: x, nombre: x }))} onQuitar={(c) => setF({ ...f, ncm: f.ncm.filter((x) => x !== c) })} mono />
-          </Campo>
-
-          <Campo etiqueta="Importador">
-            <div className="relative">
-              <input value={impTexto} onChange={(e) => setImpTexto(e.target.value)} placeholder="Nombre o CUIT de la empresa" className={inputCls} />
-              {impSugerencias.length > 0 && (
-                <ul className="absolute z-10 mt-1 w-full rounded-md border border-(--border) bg-(--surface-raised) shadow-lg max-h-64 overflow-y-auto">
-                  {impSugerencias.map((s) => (
-                    <li key={s.codigo}>
-                      <button
-                        type="button"
-                        onClick={() => { setF(agregar("imp", { codigo: s.codigo, nombre: s.nombre.split(" · ")[0] })); setImpTexto(""); setImpSugerencias([]); }}
-                        className="w-full text-left px-3 py-2 text-sm hover:bg-(--surface)"
-                      >
-                        {s.nombre}
-                      </button>
-                    </li>
-                  ))}
-                </ul>
-              )}
-            </div>
-            <Chips valores={f.imp} onQuitar={(c) => setF({ ...f, imp: f.imp.filter((x) => x.codigo !== c) })} />
-          </Campo>
-
-          <div className="grid sm:grid-cols-3 gap-3">
-            <Selector etiqueta="País de origen" opciones={op.paises} todos="Todos los países" elegidos={f.pais} onElegir={(o) => setF(agregar("pais", o))} onQuitar={(c) => setF({ ...f, pais: f.pais.filter((x) => x.codigo !== c) })} />
-            <Selector etiqueta="Vía de transporte" opciones={op.vias} todos="Todas las vías" elegidos={f.via} onElegir={(o) => setF(agregar("via", o))} onQuitar={(c) => setF({ ...f, via: f.via.filter((x) => x.codigo !== c) })} />
-            <Selector etiqueta="Aduana" opciones={op.aduanas} todos="Todas las aduanas" elegidos={f.aduana} onElegir={(o) => setF(agregar("aduana", o))} onQuitar={(c) => setF({ ...f, aduana: f.aduana.filter((x) => x.codigo !== c) })} />
-          </div>
-
-          <div className="flex flex-wrap items-end gap-3">
-            <Campo etiqueta="Desde">
-              <select value={f.desde} onChange={(e) => setF({ ...f, desde: Number(e.target.value) })} className={inputCls}>
-                {meses.map((m) => <option key={m} value={m}>{mesLargo(m)}</option>)}
-              </select>
-            </Campo>
-            <Campo etiqueta="Hasta">
-              <select value={f.hasta} onChange={(e) => setF({ ...f, hasta: Number(e.target.value) })} className={inputCls}>
-                {meses.map((m) => <option key={m} value={m}>{mesLargo(m)}</option>)}
-              </select>
-            </Campo>
-            <div className="flex gap-2 ml-auto">
-              {hayCriterio ? (
-                <button type="button" onClick={limpiar} className="rounded-md border border-(--border) px-4 py-2 text-sm text-(--fg-muted) hover:text-(--fg)">Limpiar</button>
-              ) : null}
-              <button type="submit" disabled={estado === "cargando"} className="flex items-center gap-2 rounded-md bg-(--radar) text-white px-5 py-2 text-sm font-medium disabled:opacity-60">
-                <Search size={16} /> Buscar
-              </button>
-            </div>
-          </div>
-          <p className="text-xs text-(--fg-faint)">
-            Información disponible desde {mesLargo(op.meses.primero!)} hasta {mesLargo(op.meses.ultimo)}.
-            {op.meses.primeroDetalle ? ` El detalle por importador empieza en ${mesLargo(op.meses.primeroDetalle)} (ARCA no lo publicó para casi todo 2017 y 2018).` : ""}
-          </p>
-        </form>
-      </Card>
-
       {estado === "inicio" && (
         <p className="text-sm text-(--fg-muted) py-6 text-center">
-          Combiná uno o más criterios y elegí los meses. Sin criterios, la búsqueda muestra todas las importaciones del período.
+          Sumá uno o más criterios con &quot;Agregar a filtros&quot;, elegí el mes y el año, y tocá Buscar. Sin filtros, la búsqueda muestra todas las importaciones del período.
         </p>
       )}
       {estado === "cargando" && <p className="text-sm text-(--fg-muted) py-10 text-center">Buscando…</p>}
@@ -317,7 +444,8 @@ export function BusquedaComex({ onImportador, onProducto }: { onImportador: (id:
           filtros={buscado}
           pestana={pestana}
           setPestana={setPestana}
-          onAfinar={afinar}
+          onAplicar={aplicar}
+          onMis={agregarAMis}
           onGuardar={guardar}
           onImportador={onImportador}
           onProducto={onProducto}
@@ -327,245 +455,382 @@ export function BusquedaComex({ onImportador, onProducto }: { onImportador: (id:
   );
 }
 
-function Campo({ etiqueta, children }: { etiqueta: string; children: React.ReactNode }) {
+// Renglón del formulario: etiqueta a la izquierda, campo al medio y botón a la derecha.
+function Fila2({ etiqueta, children, boton }: { etiqueta: string; children: React.ReactNode; boton?: React.ReactNode }) {
   return (
-    <label className="block flex-1 min-w-0">
-      <span className="block text-xs font-medium text-(--fg-muted) mb-1">{etiqueta}</span>
-      {children}
-    </label>
-  );
-}
-
-function Chips({ valores, onQuitar, mono }: { valores: Opcion[]; onQuitar: (codigo: string) => void; mono?: boolean }) {
-  if (!valores.length) return null;
-  return (
-    <div className="flex flex-wrap gap-1.5 mt-2">
-      {valores.map((v) => (
-        <span key={v.codigo} className={`inline-flex items-center gap-1 rounded-full bg-(--radar-glow) border border-(--radar-dim) text-(--radar) pl-2.5 pr-1 py-0.5 text-xs ${mono ? "font-mono" : ""}`}>
-          {v.nombre}
-          <button type="button" onClick={() => onQuitar(v.codigo)} aria-label={`Quitar ${v.nombre}`} className="p-0.5 hover:text-(--fg)"><X size={12} /></button>
-        </span>
-      ))}
+    <div className="grid gap-1 sm:gap-3 sm:grid-cols-[150px_1fr_190px] sm:items-start">
+      <span className="text-sm font-medium text-(--radar) sm:pt-2">{etiqueta}</span>
+      <div className="min-w-0">{children}</div>
+      <div>{boton}</div>
     </div>
   );
 }
 
-function Selector({ etiqueta, opciones, todos, elegidos, onElegir, onQuitar }: {
-  etiqueta: string; opciones: Opcion[]; todos: string; elegidos: Opcion[]; onElegir: (o: Opcion) => void; onQuitar: (codigo: string) => void;
-}) {
+function MesAnio({ valor, anios, primero, ultimo, onChange }: { valor: number; anios: number[]; primero: number; ultimo: number; onChange: (v: number) => void }) {
+  const anio = Math.floor(valor / 100), mes = valor % 100;
+  const fijar = (a: number, m: number) => onChange(Math.min(ultimo, Math.max(primero, a * 100 + m)));
   return (
-    <Campo etiqueta={etiqueta}>
-      <select
-        value=""
-        onChange={(e) => { const o = opciones.find((x) => x.codigo === e.target.value); if (o) onElegir(o); }}
-        className={inputCls}
-      >
-        <option value="">{elegidos.length ? "Agregar otro…" : todos}</option>
-        {opciones.filter((o) => !elegidos.some((x) => x.codigo === o.codigo)).map((o) => <option key={o.codigo} value={o.codigo}>{o.nombre}</option>)}
+    <span className="inline-flex rounded-md border border-(--border) bg-(--surface) overflow-hidden">
+      <select value={mes} onChange={(e) => fijar(anio, Number(e.target.value))} className="bg-transparent px-2 py-2 text-sm text-(--fg) border-r border-(--border)" aria-label="Mes">
+        {MESES.map((m, i) => {
+          const p = anio * 100 + i + 1;
+          return <option key={m} value={i + 1} disabled={p < primero || p > ultimo}>{m}</option>;
+        })}
       </select>
-      <Chips valores={elegidos} onQuitar={onQuitar} />
-    </Campo>
+      <select value={anio} onChange={(e) => fijar(Number(e.target.value), mes)} className="bg-transparent px-2 py-2 text-sm text-(--fg)" aria-label="Año">
+        {anios.map((a) => <option key={a} value={a}>{a}</option>)}
+      </select>
+    </span>
+  );
+}
+
+function MiLista({ titulo, items, vacio, onUsar, onQuitar, onCerrar }: {
+  titulo: string; items: Opcion[]; vacio: string; onUsar: (items: Opcion[]) => void; onQuitar: (codigos: string[]) => void; onCerrar: () => void;
+}) {
+  const [marcados, setMarcados] = useState<Set<string>>(new Set());
+  const elegidos = items.filter((x) => marcados.has(x.codigo));
+  return (
+    <div className="rounded-lg border border-(--radar-dim) bg-(--surface-raised) p-3 space-y-2">
+      <div className="flex items-center justify-between">
+        <p className="text-sm font-medium text-(--fg)">{titulo}</p>
+        <button type="button" onClick={onCerrar} aria-label="Cerrar" className="p-1 text-(--fg-faint) hover:text-(--fg)"><X size={14} /></button>
+      </div>
+      {!items.length ? <p className="text-xs text-(--fg-muted)">{vacio}</p> : (
+        <>
+          <ul className="max-h-48 overflow-y-auto divide-y divide-(--border-soft)">
+            {items.map((x) => (
+              <li key={x.codigo} className="flex items-start gap-2 py-1.5 text-sm">
+                <input type="checkbox" className="mt-1" checked={marcados.has(x.codigo)} onChange={(e) => { const s = new Set(marcados); if (e.target.checked) s.add(x.codigo); else s.delete(x.codigo); setMarcados(s); }} />
+                <span className="text-(--fg)">{x.nombre}</span>
+              </li>
+            ))}
+          </ul>
+          <div className="flex flex-wrap gap-2">
+            <button type="button" disabled={!elegidos.length} onClick={() => onUsar(elegidos)} className="rounded-md bg-(--radar) text-white px-3 py-1.5 text-xs font-medium disabled:opacity-40">Agregar a filtros</button>
+            <button type="button" onClick={() => onUsar(items)} className={botonSec + " text-xs py-1.5"}>Usar todos</button>
+            <button type="button" disabled={!elegidos.length} onClick={() => { onQuitar(elegidos.map((x) => x.codigo)); setMarcados(new Set()); }} className={botonSec + " text-xs py-1.5 flex items-center gap-1 disabled:opacity-40"}><Trash2 size={12} /> Quitar de la lista</button>
+          </div>
+        </>
+      )}
+    </div>
   );
 }
 
 const PESTANAS: { valor: Pestana; label: string }[] = [
-  { valor: "partidas", label: "Partidas" },
+  { valor: "resumen", label: "Resumen" },
+  { valor: "partidas", label: "Productos" },
   { valor: "importadores", label: "Importadores" },
-  { valor: "paises", label: "Países" },
-  { valor: "vias", label: "Vías" },
+  { valor: "paises", label: "Países de origen" },
+  { valor: "vias", label: "Vías de transporte" },
   { valor: "aduanas", label: "Aduanas" },
-  { valor: "registros", label: "Ver registros" },
+  { valor: "registros", label: "Detalle - Excel" },
 ];
 
-function ResultadoVista({ res, filtros, pestana, setPestana, onAfinar, onGuardar, onImportador, onProducto }: {
+const CAMPO: Record<Exclude<Pestana, "resumen" | "registros">, Campo> = { partidas: "ncm", importadores: "imp", paises: "pais", vias: "via", aduanas: "aduana" };
+
+function ResultadoVista({ res, filtros, pestana, setPestana, onAplicar, onMis, onGuardar, onImportador, onProducto }: {
   res: Resultado; filtros: Filtros; pestana: Pestana; setPestana: (p: Pestana) => void;
-  onAfinar: (p: Pestana, fila: Fila) => void; onGuardar: () => void; onImportador: (id: number) => void; onProducto: (ncm: string) => void;
+  onAplicar: (campo: Campo, filas: Opcion[], destino?: Pestana) => void;
+  onMis: (tipo: "productos" | "importadores", filas: Opcion[]) => void;
+  onGuardar: () => void; onImportador: (id: number) => void; onProducto: (ncm: string) => void;
 }) {
   const t = res.totales;
-  const periodo = `${periodoLabel(filtros.desde)} a ${periodoLabel(filtros.hasta)}`;
+  const periodo = filtros.desde === filtros.hasta ? mesLargo(filtros.desde) : `${mesLargo(filtros.desde)} a ${mesLargo(filtros.hasta)}`;
   if (t.fob === 0) {
-    return <p className="text-sm text-(--fg-muted) py-6">No hay importaciones con esos criterios entre {periodo}. Probá con más meses o menos filtros.</p>;
+    return <p className="text-sm text-(--fg-muted) py-6">No hay importaciones con esos filtros en {periodo}. Probá con más meses o menos filtros.</p>;
   }
-  const conteos: Record<Pestana, number | null> = {
-    partidas: res.partidas.length, importadores: res.importadores.length, paises: res.paises.length,
-    vias: res.vias.length, aduanas: res.aduanas.length, registros: null,
-  };
+  const qs = query(filtros);
+  const titulo = PESTANAS.find((p) => p.valor === pestana)!.label;
+  const excel = `/api/comex/excel?tipo=${pestana === "partidas" ? "partidas" : pestana === "registros" ? "detalle" : pestana}&${qs}`;
+
+  const opcionPartida = (x: FilaPartida): Opcion => ({ codigo: x.codigo, nombre: `${x.codigo} ${x.descripcion ?? ""}`.trim() });
+  const opcionImp = (x: FilaImportador): Opcion => ({ codigo: x.codigo, nombre: nombreLegible(x.nombre) });
+  const opcion = (x: Fila): Opcion => ({ codigo: x.codigo, nombre: x.nombre });
+  const verRegistros = (campo: Campo) => (o: Opcion) => onAplicar(campo, [o], "registros");
+
+  const tablaPartidas = (compacta: boolean) => (
+    <TablaV
+      titulo="Productos" filas={res.partidas} totales={t} compacta={compacta}
+      texto={(x) => `${x.codigo} ${x.descripcion ?? ""}`}
+      etiquetaTorta={(x) => x.codigo}
+      nombre={(x) => (
+        <div>
+          <button onClick={() => onProducto(x.codigo)} className="text-(--radar) hover:underline font-mono text-xs">{x.codigo}</button>
+          <DescNcm texto={x.descripcion} className="text-xs text-(--fg-muted)" />
+        </div>
+      )}
+      aOpcion={opcionPartida}
+      onAplicar={(filas) => onAplicar("ncm", filas)}
+      onVerRegistros={verRegistros("ncm")}
+      onMis={(filas) => onMis("productos", filas)} mis="Agregar a Mis productos"
+    />
+  );
+  const tablaImportadores = (compacta: boolean) => (
+    <TablaV
+      titulo="Importadores" filas={res.importadores} totales={t} compacta={compacta}
+      texto={(x) => `${nombreLegible(x.nombre)} ${x.cuit ?? ""}`}
+      etiquetaTorta={(x) => nombreLegible(x.nombre)}
+      nombre={(x) => (
+        <div>
+          <button onClick={() => onImportador(x.id)} className="text-(--radar) hover:underline text-left">{nombreLegible(x.nombre)}</button>
+          {x.cuit && <p className="text-xs text-(--fg-faint)">CUIT {cuitLegible(x.cuit)}</p>}
+        </div>
+      )}
+      aOpcion={opcionImp}
+      onAplicar={(filas) => onAplicar("imp", filas)}
+      onVerRegistros={verRegistros("imp")}
+      onMis={(filas) => onMis("importadores", filas)} mis="Agregar a Mis importadores"
+    />
+  );
+  const tablaSimple = (p: "paises" | "vias" | "aduanas", compacta: boolean) => (
+    <TablaV
+      titulo={p === "paises" ? "Países de origen" : p === "vias" ? "Vías de transporte" : "Aduanas"}
+      filas={p === "paises" ? res.paises : p === "vias" ? res.vias : res.aduanas} totales={t} compacta={compacta}
+      texto={(x) => x.nombre}
+      etiquetaTorta={(x) => x.nombre}
+      nombre={(x) => <span className="text-(--fg)">{x.nombre}</span>}
+      aOpcion={opcion}
+      onAplicar={(filas) => onAplicar(CAMPO[p], filas)}
+      onVerRegistros={verRegistros(CAMPO[p])}
+    />
+  );
+
   return (
     <>
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <p className="text-xs text-(--fg-faint)">
-          {periodo} · Fuente: ARCA, información agregada de comercio exterior. Montos FOB en dólares.
-          {res.posicionesPorPalabra ? ` La descripción coincide con ${res.posicionesPorPalabra} posiciones.` : ""}
+        <p className="text-sm text-(--fg-muted) italic">
+          Se encontraron {numero(t.items)} registros · {usd(t.fob)} FOB · {numero(t.importadores)} importadores · {periodo}
+          {res.posicionesPorPalabra ? ` · la descripción coincide con ${res.posicionesPorPalabra} posiciones` : ""}
         </p>
-        <div className="flex items-center gap-4">
-          <a href={`/api/comex/excel?tipo=resumen&${query(filtros)}`} className="flex items-center gap-1 text-xs text-(--radar) hover:underline">
-            <Download size={13} /> Descargar resumen en Excel
-          </a>
-          <button onClick={onGuardar} className="flex items-center gap-1 text-xs text-(--radar) hover:underline">
-            <Bookmark size={13} /> Guardar búsqueda
-          </button>
+        <button onClick={onGuardar} className="flex items-center gap-1 text-xs text-(--radar) hover:underline">
+          <Bookmark size={13} /> Guardar búsqueda
+        </button>
+      </div>
+
+      <div className="rounded-xl border border-(--border) bg-(--surface)">
+        <div className="flex flex-wrap gap-1 border-b border-(--border) px-2 pt-2">
+          {PESTANAS.map((p) => (
+            <button
+              key={p.valor}
+              onClick={() => setPestana(p.valor)}
+              className={`px-3 py-2 text-sm rounded-t-md -mb-px border transition-colors ${pestana === p.valor ? "bg-(--radar) border-(--radar) text-white" : "border-transparent text-(--fg-muted) hover:text-(--fg)"}`}
+            >
+              {p.label}
+            </button>
+          ))}
+        </div>
+
+        <div className="p-4 space-y-4">
+          <p className="text-xs text-(--fg-faint) italic flex items-center gap-1.5">
+            Si querés, descargá los resultados de la pestaña <span className="text-(--radar) not-italic">{titulo}</span> a un archivo Excel
+            <a href={excel} title={`Descargar ${titulo} en Excel`} className="text-emerald-600 hover:opacity-80"><FileSpreadsheet size={20} /></a>
+          </p>
+
+          {pestana === "resumen" && (
+            <>
+              {res.porMes.length > 1 && <GraficoMensual data={res.porMes} />}
+              <div className="grid lg:grid-cols-[minmax(0,1.8fr)_minmax(0,1fr)] gap-x-8 gap-y-10 items-start">
+                {tablaPartidas(true)}
+                {tablaSimple("paises", true)}
+                {tablaImportadores(true)}
+                {tablaSimple("vias", true)}
+              </div>
+            </>
+          )}
+          {pestana === "partidas" && tablaPartidas(false)}
+          {pestana === "importadores" && tablaImportadores(false)}
+          {(pestana === "paises" || pestana === "vias" || pestana === "aduanas") && tablaSimple(pestana, false)}
+          {pestana === "registros" && <RegistrosVista key={qs} filtros={filtros} />}
         </div>
       </div>
-      <Kpis items={[
-        { label: "FOB importado", valor: usd(t.fob) },
-        { label: "Importadores", valor: numero(t.importadores) },
-        { label: "Partidas", valor: numero(t.partidas) },
-        { label: t.kg ? "Kg · USD por kg" : "Ítems declarados", valor: t.kg ? `${numero(t.kg / 1000, 0)} t · ${numero(t.usdKg ?? 0, 2)}` : numero(t.items) },
-      ]} />
-      {res.porMes.length > 1 && <GraficoMensual data={res.porMes} />}
-
-      <div className="flex flex-wrap gap-1 border-b border-(--border)">
-        {PESTANAS.map((p) => (
-          <button
-            key={p.valor}
-            onClick={() => setPestana(p.valor)}
-            className={`px-3 py-2 text-sm -mb-px border-b-2 transition-colors ${pestana === p.valor ? "border-(--radar) text-(--radar)" : "border-transparent text-(--fg-muted) hover:text-(--fg)"}`}
-          >
-            {p.label}{conteos[p.valor] !== null ? <span className="ml-1 text-xs text-(--fg-faint)">{conteos[p.valor]}</span> : null}
-          </button>
-        ))}
-      </div>
-
-      {pestana === "partidas" && (
-        <Tabla
-          total={t.fob}
-          filas={res.partidas}
-          excel={`/api/comex/excel?tipo=partidas&${query(filtros)}`}
-          columnas={[
-            { titulo: "Posición", celda: (x) => (
-              <div>
-                <button onClick={() => onProducto(x.codigo)} className="text-(--radar) hover:underline font-mono text-xs">{x.codigo}</button>
-                <DescNcm texto={x.descripcion} className="text-xs text-(--fg-muted)" />
-              </div>
-            ) },
-            { titulo: "Importadores", derecha: true, celda: (x) => numero(x.importadores ?? 0) },
-            { titulo: "Cantidad", derecha: true, celda: (x) => x.cantidad ? `${numero(x.cantidad, 0)} ${x.unidad ?? ""}` : "—" },
-            { titulo: "USD por unidad", derecha: true, celda: (x) => x.precio !== null ? numero(x.precio, 2) : "—" },
-          ]}
-          onAfinar={(x) => onAfinar("partidas", x)}
-        />
-      )}
-      {pestana === "importadores" && (
-        <Tabla
-          total={t.fob}
-          filas={res.importadores}
-          excel={`/api/comex/excel?tipo=importadores&${query(filtros)}`}
-          columnas={[
-            { titulo: "Importador", celda: (x) => (
-              <div>
-                <button onClick={() => onImportador(x.id)} className="text-(--radar) hover:underline text-left">{nombreLegible(x.nombre)}</button>
-                {x.cuit && <p className="text-xs text-(--fg-faint)">CUIT {cuitLegible(x.cuit)}</p>}
-              </div>
-            ) },
-            { titulo: "Partidas", derecha: true, celda: (x) => numero(x.partidas) },
-            { titulo: "Ítems", derecha: true, celda: (x) => numero(x.items) },
-            { titulo: "Primer y último mes", derecha: true, celda: (x) => `${periodoLabel(x.desde)} – ${periodoLabel(x.hasta)}` },
-          ]}
-          onAfinar={(x) => onAfinar("importadores", x)}
-        />
-      )}
-      {(pestana === "paises" || pestana === "vias" || pestana === "aduanas") && (
-        <Tabla
-          total={t.fob}
-          filas={pestana === "paises" ? res.paises : pestana === "vias" ? res.vias : res.aduanas}
-          excel={`/api/comex/excel?tipo=${pestana}&${query(filtros)}`}
-          columnas={[
-            { titulo: pestana === "paises" ? "País de origen" : pestana === "vias" ? "Vía de transporte" : "Aduana", celda: (x) => <span className="text-(--fg)">{x.nombre}</span> },
-            ...(pestana === "paises" ? [{ titulo: "Importadores", derecha: true, celda: (x: Fila) => numero(x.importadores ?? 0) }] : []),
-            { titulo: "Ítems", derecha: true, celda: (x) => numero(x.items) },
-          ]}
-          onAfinar={(x) => onAfinar(pestana, x)}
-        />
-      )}
-      {pestana === "registros" && <RegistrosVista key={query(filtros)} filtros={filtros} />}
 
       <p className="text-xs text-(--fg-faint)">
-        ARCA publica el nombre del importador recortado a 30 caracteres y sin CUIT; el CUIT se asigna con el padrón de ARCA y puede faltar si hay empresas con nombres parecidos. Las búsquedas guardadas quedan en este navegador.
+        Fuente: ARCA, información agregada de comercio exterior. Montos FOB en dólares; un registro es un ítem de un despacho. ARCA publica el nombre del importador recortado a 30 caracteres y sin CUIT: el CUIT se asigna con el padrón de ARCA y puede faltar si hay empresas con nombres parecidos. Las búsquedas y las listas &quot;Mis productos&quot; y &quot;Mis importadores&quot; quedan guardadas en este navegador.
       </p>
     </>
   );
 }
 
-type Columna<T> = { titulo: string; celda: (x: T) => React.ReactNode; derecha?: boolean; oculta?: boolean };
+type Orden = "fob" | "items" | "kg" | "usdKg" | "nombre";
 
-function Tabla<T extends Fila>({ filas, columnas, total, excel, onAfinar }: {
-  filas: T[]; columnas: Columna<T>[]; total: number; excel: string; onAfinar: (x: T) => void;
+function TablaV<T extends Fila>({ titulo, filas, totales, compacta, nombre, texto, etiquetaTorta, aOpcion, onAplicar, onVerRegistros, onMis, mis }: {
+  titulo: string; filas: T[]; totales: Resultado["totales"]; compacta: boolean;
+  nombre: (x: T) => React.ReactNode; texto: (x: T) => string; etiquetaTorta: (x: T) => string;
+  aOpcion: (x: T) => Opcion; onAplicar: (filas: Opcion[]) => void; onVerRegistros: (o: Opcion) => void;
+  onMis?: (filas: Opcion[]) => void; mis?: string;
 }) {
-  const visibles = columnas.filter((c) => !c.oculta);
-  const [todas, setTodas] = useState(false);
-  const mostradas = todas ? filas : filas.slice(0, 25);
-  return (
-    <Card>
-      <div className="flex justify-end -mt-2 mb-2">
-        <a href={excel} className="flex items-center gap-1 text-xs text-(--fg-muted) hover:text-(--fg)"><Download size={13} /> Descargar Excel</a>
-      </div>
-      <Torta filas={filas} total={total} />
-      <div className="overflow-x-auto">
-        <table className="w-full text-sm">
+  const porPagina = compacta ? 5 : 10;
+  const [orden, setOrden] = useState<{ col: Orden; desc: boolean }>({ col: "fob", desc: true });
+  const [buscar, setBuscar] = useState("");
+  const [pagina, setPagina] = useState(1);
+  const [marcadas, setMarcadas] = useState<Set<string>>(new Set());
+
+  const visibles = useMemo(() => {
+    const q = buscar.trim().toLowerCase();
+    const lista = q ? filas.filter((x) => texto(x).toLowerCase().includes(q)) : [...filas];
+    const v = (x: T) => orden.col === "nombre" ? texto(x) : (x[orden.col] ?? -1);
+    lista.sort((a, b) => {
+      const va = v(a), vb = v(b);
+      const c = typeof va === "string" ? va.localeCompare(String(vb)) : (va as number) - (vb as number);
+      return orden.desc ? -c : c;
+    });
+    return lista;
+  }, [filas, buscar, orden, texto]);
+
+  const paginas = Math.max(1, Math.ceil(visibles.length / porPagina));
+  const pag = Math.min(pagina, paginas);
+  const mostradas = visibles.slice((pag - 1) * porPagina, pag * porPagina);
+  const elegidas = filas.filter((x) => marcadas.has(x.codigo)).map(aOpcion);
+  const todasMarcadas = mostradas.length > 0 && mostradas.every((x) => marcadas.has(x.codigo));
+
+  const ordenar = (col: Orden) => { setOrden((o) => ({ col, desc: o.col === col ? !o.desc : col !== "nombre" })); setPagina(1); };
+  const flecha = (col: Orden) => orden.col !== col ? <ArrowDownUp size={11} className="opacity-60" /> : orden.desc ? <ArrowDown size={11} /> : <ArrowUp size={11} />;
+  const th = "px-2 py-2 font-semibold text-left align-bottom";
+
+  const tabla = (
+    <div className="min-w-0">
+      <div className="overflow-x-auto rounded-md border border-(--border)">
+        <table className="w-full text-xs">
           <thead>
-            <tr className="text-left text-xs text-(--fg-faint) border-b border-(--border)">
-              <th className="py-2 font-medium w-8">#</th>
-              {visibles.map((c) => <th key={c.titulo} className={`py-2 font-medium ${c.derecha ? "text-right" : ""}`}>{c.titulo}</th>)}
-              <th className="py-2 font-medium text-right" title="Solo ítems declarados en kg o toneladas">Kg</th>
-              <th className="py-2 font-medium text-right">USD/kg</th>
-              <th className="py-2 font-medium text-right">FOB</th>
-              <th className="py-2 font-medium text-right">Part.</th>
-              <th className="py-2 w-8" />
+            <tr className="bg-(--radar) text-white">
+              <th className={th}>
+                <button onClick={() => ordenar("nombre")} className="flex items-center gap-1 uppercase tracking-wide">{titulo} {flecha("nombre")}</button>
+                <input
+                  value={buscar}
+                  onChange={(e) => { setBuscar(e.target.value); setPagina(1); }}
+                  placeholder="Filtrar en la tabla…"
+                  className="mt-1 w-full max-w-72 rounded bg-white/95 px-2 py-0.5 text-xs font-normal text-slate-800 placeholder:text-slate-400"
+                />
+              </th>
+              <th className={th + " text-right"}><button onClick={() => ordenar("items")} className="ml-auto flex items-center gap-1 uppercase">Registros {flecha("items")}</button></th>
+              <th className={th + " text-right"}><button onClick={() => ordenar("fob")} className="ml-auto flex items-center gap-1 uppercase">Total US$ FOB {flecha("fob")}</button></th>
+              <th className={th + " text-right"}>%</th>
+              {!compacta && <th className={th + " text-right"}><button onClick={() => ordenar("kg")} className="ml-auto flex items-center gap-1 uppercase" title="Solo ítems declarados en kilos o toneladas">Total kg {flecha("kg")}</button></th>}
+              {!compacta && <th className={th + " text-right"}><button onClick={() => ordenar("usdKg")} className="ml-auto flex items-center gap-1 uppercase">US$/kg {flecha("usdKg")}</button></th>}
+              <th className={th + " w-8 text-center"}>
+                <input
+                  type="checkbox"
+                  checked={todasMarcadas}
+                  onChange={(e) => { const s = new Set(marcadas); for (const x of mostradas) { if (e.target.checked) s.add(x.codigo); else s.delete(x.codigo); } setMarcadas(s); }}
+                  aria-label="Marcar todas las filas de la página"
+                />
+              </th>
             </tr>
           </thead>
           <tbody>
-            {mostradas.map((x, i) => (
+            {mostradas.map((x) => (
               <tr key={x.codigo} className="border-b border-(--border-soft) align-top">
-                <td className="py-2 text-xs text-(--fg-faint)">{i + 1}</td>
-                {visibles.map((c) => <td key={c.titulo} className={`py-2 ${c.derecha ? "text-right text-xs" : ""}`}>{c.celda(x)}</td>)}
-                <td className="py-2 text-right text-xs">{x.kg ? numero(x.kg) : "—"}</td>
-                <td className="py-2 text-right text-xs">{x.usdKg !== null ? numero(x.usdKg, 2) : "—"}</td>
-                <td className="py-2 text-right whitespace-nowrap">{usd(x.fob)}</td>
-                <td className="py-2 text-right text-xs">{total > 0 ? `${numero((x.fob / total) * 100, 1)}%` : "—"}</td>
-                <td className="py-2 text-right">
-                  <button onClick={() => onAfinar(x)} title="Sumar a los filtros" aria-label="Sumar a los filtros" className="p-1 text-(--fg-faint) hover:text-(--radar)"><Filter size={13} /></button>
+                <td className="px-2 py-2 min-w-64">{nombre(x)}</td>
+                <td className="px-2 py-2 text-right">
+                  <button onClick={() => onVerRegistros(aOpcion(x))} title="Ver el detalle de estos registros" className="underline text-(--fg) hover:text-(--radar)">{numero(x.items)}</button>
+                </td>
+                <td className="px-2 py-2 text-right whitespace-nowrap">{numero(x.fob)}</td>
+                <td className="px-2 py-2 text-right whitespace-nowrap">{totales.fob > 0 ? `${numero((x.fob / totales.fob) * 100, 2)}%` : "—"}</td>
+                {!compacta && <td className="px-2 py-2 text-right whitespace-nowrap">{x.kg ? numero(x.kg) : "—"}</td>}
+                {!compacta && <td className="px-2 py-2 text-right whitespace-nowrap">{x.usdKg !== null ? numero(x.usdKg, 3) : "—"}</td>}
+                <td className="px-2 py-2 text-center">
+                  <input
+                    type="checkbox"
+                    checked={marcadas.has(x.codigo)}
+                    onChange={(e) => { const s = new Set(marcadas); if (e.target.checked) s.add(x.codigo); else s.delete(x.codigo); setMarcadas(s); }}
+                    aria-label="Marcar fila"
+                  />
                 </td>
               </tr>
             ))}
+            {!mostradas.length && (
+              <tr><td colSpan={7} className="px-2 py-4 text-center text-(--fg-muted)">Nada coincide con el filtro.</td></tr>
+            )}
           </tbody>
+          <tfoot>
+            <tr className="bg-(--radar) text-white font-semibold">
+              <td className="px-2 py-2">Totales</td>
+              <td className="px-2 py-2 text-right">{numero(totales.items)}</td>
+              <td className="px-2 py-2 text-right whitespace-nowrap">{numero(totales.fob)}</td>
+              <td className="px-2 py-2 text-right">100%</td>
+              {!compacta && <td className="px-2 py-2 text-right whitespace-nowrap">{totales.kg ? numero(totales.kg) : ""}</td>}
+              {!compacta && <td className="px-2 py-2" />}
+              <td className="px-2 py-2" />
+            </tr>
+          </tfoot>
         </table>
       </div>
-      {filas.length > mostradas.length && (
-        <button onClick={() => setTodas(true)} className="mt-3 text-xs text-(--radar) hover:underline">Ver los {filas.length} resultados</button>
-      )}
-    </Card>
+      <div className="flex flex-wrap items-center justify-between gap-2 mt-2">
+        <Paginado pagina={pag} paginas={paginas} onPagina={setPagina} />
+        <div className="flex flex-wrap gap-2 ml-auto">
+          {onMis && mis && <button onClick={() => onMis(elegidas)} className={botonSec + " text-xs py-1.5"}>{mis}</button>}
+          <button onClick={() => onAplicar(elegidas)} className="rounded-md border border-(--radar-dim) bg-(--radar-glow) px-3 py-1.5 text-xs font-medium text-(--radar) hover:bg-(--radar) hover:text-white transition-colors">
+            Aplicar filtros{elegidas.length ? ` (${elegidas.length})` : ""}
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+
+  if (compacta) return tabla;
+  return (
+    <div className="grid lg:grid-cols-[minmax(0,1fr)_400px] gap-6 items-start">
+      {tabla}
+      <Torta titulo={titulo} filas={filas} total={totales.fob} etiqueta={etiquetaTorta} />
+    </div>
   );
 }
 
-const COLORES = ["var(--radar)", "#0ea5e9", "#14b8a6", "#f59e0b", "#8b5cf6", "#94a3b8"];
-
-// Participación de los 5 primeros y "Otros", como la torta de Veritrade.
-function Torta({ filas, total }: { filas: Fila[]; total: number }) {
-  if (filas.length < 2 || total <= 0) return null;
-  const top = filas.slice(0, 5).map((x) => ({ nombre: nombreLegible(x.nombre), fob: x.fob }));
-  const resto = total - top.reduce((a, x) => a + x.fob, 0);
-  if (resto > total * 0.005) top.push({ nombre: "Otros", fob: resto });
+function Paginado({ pagina, paginas, onPagina }: { pagina: number; paginas: number; onPagina: (p: number) => void }) {
+  if (paginas <= 1) return <span />;
+  const desde = Math.max(1, Math.min(pagina - 2, paginas - 4));
+  const numeros = Array.from({ length: Math.min(5, paginas) }, (_, i) => desde + i);
+  const b = "min-w-7 px-2 py-1 text-xs border border-(--border) -ml-px first:ml-0 first:rounded-l last:rounded-r";
   return (
-    <div className="flex flex-col sm:flex-row items-center gap-4 mb-4">
-      <div className="w-40 h-40 shrink-0">
-        <ResponsiveContainer width="100%" height="100%">
-          <PieChart>
-            <Pie data={top} dataKey="fob" nameKey="nombre" innerRadius="55%" outerRadius="100%" stroke="var(--surface)" isAnimationActive={false}>
-              {top.map((_, i) => <Cell key={i} fill={COLORES[i % COLORES.length]} />)}
-            </Pie>
-            <Tooltip
-              contentStyle={{ background: "var(--surface-raised)", border: "1px solid var(--border)", borderRadius: 8, fontSize: 12 }}
-              formatter={((v: unknown) => [usd(Number(v) || 0), "FOB"]) as never}
-            />
-          </PieChart>
-        </ResponsiveContainer>
-      </div>
-      <ul className="text-xs space-y-1 min-w-0">
+    <div className="flex">
+      <button disabled={pagina <= 1} onClick={() => onPagina(pagina - 1)} className={b + " text-(--fg-muted) disabled:opacity-40"}>«</button>
+      {numeros.map((p) => (
+        <button key={p} onClick={() => onPagina(p)} className={b + (p === pagina ? " bg-(--radar) border-(--radar) text-white" : " text-(--radar) hover:bg-(--radar-glow)")}>{p}</button>
+      ))}
+      <button disabled={pagina >= paginas} onClick={() => onPagina(pagina + 1)} className={b + " text-(--fg-muted) disabled:opacity-40"}>»</button>
+    </div>
+  );
+}
+
+const COLORES = ["#2f6fdf", "#1f2937", "#22c55e", "#f59e0b", "#6366f1", "#e11d48"];
+
+// Torta con los 5 primeros y "Otros", con la etiqueta y el porcentaje al lado de cada porción.
+function Torta<T extends Fila>({ titulo, filas, total, etiqueta }: { titulo: string; filas: T[]; total: number; etiqueta: (x: T) => string }) {
+  if (!filas.length || total <= 0) return null;
+  const ordenadas = [...filas].sort((a, b) => b.fob - a.fob);
+  const top = ordenadas.slice(0, 5).map((x) => ({ nombre: etiqueta(x), fob: x.fob }));
+  const resto = total - top.reduce((a, x) => a + x.fob, 0);
+  if (resto > total * 0.001) top.push({ nombre: "Otros", fob: resto });
+  const corto = (s: string) => (s.length > 28 ? s.slice(0, 27) + "…" : s);
+  return (
+    <div className="rounded-md border border-(--border) p-3">
+      <p className="text-center text-sm font-medium text-(--fg) mb-1">{titulo}</p>
+      <ResponsiveContainer width="100%" height={300}>
+        <PieChart margin={{ top: 24, right: 70, bottom: 24, left: 70 }}>
+          <Pie
+            data={top} dataKey="fob" nameKey="nombre" outerRadius="62%" startAngle={90} endAngle={-270}
+            stroke="var(--surface)" isAnimationActive={false}
+            label={({ name, value, x, y, textAnchor }) => Number(value) / total < 0.06 ? null : (
+              <text x={x} y={y} textAnchor={textAnchor} dominantBaseline="central" fontSize={11} fontWeight={600} fill="var(--fg)">
+                {`${corto(String(name))}: ${numero((Number(value) / total) * 100, 1)}%`}
+              </text>
+            )}
+            labelLine={false}
+          >
+            {top.map((x, i) => <Cell key={x.nombre} fill={x.nombre === "Otros" ? "#94a3b8" : COLORES[i % COLORES.length]} />)}
+          </Pie>
+          <Tooltip
+            contentStyle={{ background: "var(--surface-raised)", border: "1px solid var(--border)", borderRadius: 8, fontSize: 12 }}
+            formatter={((v: unknown) => [`US$ ${numero(Number(v) || 0)}`, "FOB"]) as never}
+          />
+        </PieChart>
+      </ResponsiveContainer>
+      <ul className="text-xs space-y-1 px-2">
         {top.map((x, i) => (
           <li key={x.nombre} className="flex items-center gap-2">
-            <span className="w-2.5 h-2.5 rounded-sm shrink-0" style={{ background: COLORES[i % COLORES.length] }} />
+            <span className="w-2.5 h-2.5 rounded-sm shrink-0" style={{ background: x.nombre === "Otros" ? "#94a3b8" : COLORES[i % COLORES.length] }} />
             <span className="truncate text-(--fg)">{x.nombre}</span>
-            <span className="text-(--fg-muted) whitespace-nowrap">{numero((x.fob / total) * 100, 1)}%</span>
+            <span className="ml-auto text-(--fg-muted) whitespace-nowrap">{numero((x.fob / total) * 100, 1)}%</span>
           </li>
         ))}
       </ul>
@@ -585,7 +850,7 @@ function RegistrosVista({ filtros }: { filtros: Filtros }) {
     setCargando(true);
     setError(null);
     fetch(`/api/comex/registros?${qs}&pagina=${pagina}`).then(async (r) => {
-      const body = await r.json();
+      const body = await r.json().catch(() => ({ error: `Error del servidor (${r.status}).` }));
       if (!vivo) return;
       if (!r.ok) setError(body.error || "No se pudo traer el detalle.");
       else setData(body);
@@ -595,56 +860,55 @@ function RegistrosVista({ filtros }: { filtros: Filtros }) {
 
   if (error) return <p className="text-sm text-(--fg-muted) py-6">{error}</p>;
   if (!data) return <p className="text-sm text-(--fg-muted) py-6 text-center">Cargando registros…</p>;
-  const paginas = Math.ceil(data.total / data.porPagina);
+  const paginas = Math.min(Math.ceil(data.total / data.porPagina), 500);
+  const th = "px-2 py-2 font-semibold uppercase text-center";
   return (
-    <Card>
-      <div className="flex flex-wrap items-center justify-between gap-2 -mt-2 mb-2">
-        <p className="text-xs text-(--fg-muted)">{numero(data.total)} ítems de despachos{cargando ? " · actualizando…" : ""}</p>
-        <a href={`/api/comex/excel?tipo=detalle&${qs}`} className="flex items-center gap-1 text-xs text-(--fg-muted) hover:text-(--fg)">
-          <Download size={13} /> Descargar Excel{data.total > data.maxDescarga ? ` (primeros ${numero(data.maxDescarga)})` : ""}
-        </a>
-      </div>
-      <div className="overflow-x-auto">
+    <div>
+      <p className="text-xs text-(--fg-muted) mb-2">
+        {numero(data.total)} registros{cargando ? " · actualizando…" : ""}
+        {data.total > data.maxDescarga ? ` · el Excel trae los primeros ${numero(data.maxDescarga)}` : ""}
+      </p>
+      <div className="overflow-x-auto rounded-md border border-(--border)">
         <table className="w-full text-xs">
           <thead>
-            <tr className="text-left text-(--fg-faint) border-b border-(--border)">
-              <th className="py-2 pr-2 font-medium">Mes</th>
-              <th className="py-2 pr-2 font-medium">Despacho</th>
-              <th className="py-2 pr-2 font-medium">Importador</th>
-              <th className="py-2 pr-2 font-medium">Posición</th>
-              <th className="py-2 pr-2 font-medium">Origen</th>
-              <th className="py-2 pr-2 font-medium">Vía</th>
-              <th className="py-2 pr-2 font-medium text-right">Cantidad</th>
-              <th className="py-2 pr-2 font-medium text-right">FOB USD</th>
-              <th className="py-2 pr-2 font-medium text-right">USD/unidad</th>
-              <th className="py-2 font-medium text-right">Impuestos</th>
+            <tr className="bg-(--radar) text-white">
+              <th className={th}>N.º</th>
+              <th className={th}>Mes</th>
+              <th className={th}>Partida aduanera</th>
+              <th className={th}>Importador</th>
+              <th className={th}>Cantidad</th>
+              <th className={th}>Unid.</th>
+              <th className={th}>US$ FOB unit.</th>
+              <th className={th}>US$ FOB</th>
+              <th className={th}>País origen</th>
+              <th className={th}>Vía</th>
+              <th className={th}>Aduana · despacho</th>
+              <th className={th + " text-left"}>Descripción de la posición</th>
             </tr>
           </thead>
           <tbody>
-            {data.registros.map((r) => (
+            {data.registros.map((r, i) => (
               <tr key={`${r.despacho}-${r.item}`} className="border-b border-(--border-soft) align-top">
-                <td className="py-1.5 pr-2 whitespace-nowrap">{periodoLabel(r.periodo)}</td>
-                <td className="py-1.5 pr-2 font-mono whitespace-nowrap">{r.despacho} · {r.item}<p className="font-sans text-(--fg-faint)">{r.aduana}</p></td>
-                <td className="py-1.5 pr-2">{nombreLegible(r.importador)}</td>
-                <td className="py-1.5 pr-2 font-mono">{r.ncm}<DescNcm texto={r.descripcion} className="font-sans text-(--fg-faint)" /></td>
-                <td className="py-1.5 pr-2">{r.paisOrigen}{r.paisProcedencia && r.paisProcedencia !== r.paisOrigen ? <p className="text-(--fg-faint)">vía {r.paisProcedencia}</p> : null}</td>
-                <td className="py-1.5 pr-2">{r.via}</td>
-                <td className="py-1.5 pr-2 text-right whitespace-nowrap">{numero(r.cantidad, 2)} {r.unidad}</td>
-                <td className="py-1.5 pr-2 text-right">{numero(r.fob, 2)}</td>
-                <td className="py-1.5 pr-2 text-right">{r.precio !== null ? numero(r.precio, 2) : "—"}</td>
-                <td className="py-1.5 text-right">{r.impuestos !== null ? numero(r.impuestos, 2) : "—"}</td>
+                <td className="px-2 py-1.5 text-right text-(--fg-faint)">{(data.pagina - 1) * data.porPagina + i + 1}</td>
+                <td className="px-2 py-1.5 text-center whitespace-nowrap">{periodoLabel(r.periodo)}</td>
+                <td className="px-2 py-1.5 text-center font-mono whitespace-nowrap">{r.ncm}</td>
+                <td className="px-2 py-1.5 text-center min-w-40">{nombreLegible(r.importador)}{r.cuit ? <p className="text-(--fg-faint)">{cuitLegible(r.cuit)}</p> : null}</td>
+                <td className="px-2 py-1.5 text-right whitespace-nowrap">{numero(r.cantidad, 2)}</td>
+                <td className="px-2 py-1.5 text-center">{r.unidad}</td>
+                <td className="px-2 py-1.5 text-right whitespace-nowrap">{r.precio !== null ? numero(r.precio, 2) : "—"}</td>
+                <td className="px-2 py-1.5 text-right whitespace-nowrap">{numero(r.fob, 2)}</td>
+                <td className="px-2 py-1.5 text-center">{r.paisOrigen}{r.paisProcedencia && r.paisProcedencia !== r.paisOrigen ? <p className="text-(--fg-faint)">vía {r.paisProcedencia}</p> : null}</td>
+                <td className="px-2 py-1.5 text-center">{r.via}</td>
+                <td className="px-2 py-1.5 text-center whitespace-nowrap">{r.aduana}<p className="font-mono text-(--fg-faint)">{r.despacho} · {r.item}</p></td>
+                <td className="px-2 py-1.5 min-w-96"><DescNcm texto={r.descripcion} className="text-(--fg-muted)" /></td>
               </tr>
             ))}
           </tbody>
         </table>
       </div>
-      {paginas > 1 && (
-        <div className="flex items-center justify-end gap-2 mt-3 text-xs">
-          <button disabled={pagina <= 1 || cargando} onClick={() => setPagina(pagina - 1)} className="rounded border border-(--border) px-2 py-1 disabled:opacity-40">Anterior</button>
-          <span className="text-(--fg-muted)">Página {pagina} de {numero(Math.min(paginas, 500))}</span>
-          <button disabled={pagina >= Math.min(paginas, 500) || cargando} onClick={() => setPagina(pagina + 1)} className="rounded border border-(--border) px-2 py-1 disabled:opacity-40">Siguiente</button>
-        </div>
-      )}
-    </Card>
+      <div className="mt-2">
+        <Paginado pagina={pagina} paginas={paginas} onPagina={setPagina} />
+      </div>
+    </div>
   );
 }

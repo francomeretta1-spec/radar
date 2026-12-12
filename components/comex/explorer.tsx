@@ -135,7 +135,7 @@ export function ComexExplorer() {
   }
 
   return (
-    <div className="max-w-5xl mx-auto w-full px-6 py-10">
+    <div className="max-w-[1500px] mx-auto w-full px-6 py-10">
       <div className="mb-6">
         <h1 className="font-display text-2xl font-semibold text-(--radar) mb-1">Comercio exterior</h1>
         <p className="text-sm text-(--fg-muted)">
@@ -150,7 +150,7 @@ export function ComexExplorer() {
             onClick={() => { setModo(m); setTexto(""); setVista({ tipo: "inicio" }); setHistorial([]); }}
             className={`px-3 py-1.5 rounded-md text-sm transition-colors ${modo === m ? "bg-(--radar) text-white" : "text-(--fg-muted) hover:text-(--fg) bg-(--surface) border border-(--border)"}`}
           >
-            {m === "busqueda" ? "Búsqueda combinada" : m === "importador" ? "Ficha de importador" : "Ficha de producto"}
+            {m === "busqueda" ? "Mis búsquedas" : m === "importador" ? "Ficha de importador" : "Ficha de producto"}
           </button>
         ))}
       </div>
