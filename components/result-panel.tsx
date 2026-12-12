@@ -7,6 +7,7 @@ import { Card } from "@/components/ui/card";
 import { RiskBadge } from "@/components/ui/risk-badge";
 import { DeudaEvolucionChart } from "@/components/charts/deuda-evolucion-chart";
 import { InformeIA } from "@/components/informe-ia";
+import { ComexEtiqueta, ComexTarjeta } from "@/components/comex/comex-cuit";
 import { EntidadesBarChart } from "@/components/charts/entidades-bar-chart";
 import { InformeRadarPDF } from "@/components/pdf/informe-pdf";
 import {
@@ -42,7 +43,8 @@ function formatoMonedaAR(monto: number) {
   return new Intl.NumberFormat("es-AR", { style: "currency", currency: "ARS" }).format(monto);
 }
 
-export function ResultPanel({ data }: { data: ConsultaCompleta }) {
+// `ejemplo`: informe de muestra de la página de inicio, con un texto de IA fijo (null = sin IA).
+export function ResultPanel({ data, ejemplo }: { data: ConsultaCompleta; ejemplo?: { ia: string | null } }) {
   const { bcra, arca, arcaError, padron13, apoc, cuit } = data;
 
   const [pdfInstance] = usePDF({ document: <InformeRadarPDF data={data} /> });
@@ -150,13 +152,28 @@ export function ResultPanel({ data }: { data: ConsultaCompleta }) {
           <p className="text-sm text-(--fg-muted) mt-0.5 font-display">
             CUIT {formatoCuit(cuit)}
           </p>
+          {/* Señales rápidas: score, estado en ARCA, apócrifos y comercio exterior */}
+          <div className="mt-3 flex flex-wrap items-center gap-2">
+            {scoreRadar && infoScoreRadar ? (
+              <RiskBadge nivel={infoScoreRadar.nivel} label={`Score Radar · ${scoreRadar.label}`} />
+            ) : (
+              <RiskBadge nivel={infoSituacion.nivel} label={`${peorSituacion} · ${infoSituacion.label}`} />
+            )}
+            {errorConstancia && errorConstancia.length > 0 ? (
+              <RiskBadge nivel="danger" label="CUIT limitada o cancelada en ARCA" />
+            ) : estadoClave ? (
+              <RiskBadge
+                nivel={estadoClave === "ACTIVO" ? "ok" : "danger"}
+                label={estadoClave === "ACTIVO" ? "CUIT activo en ARCA" : `CUIT ${estadoClave.toLowerCase()} en ARCA`}
+              />
+            ) : null}
+            {apoc?.ok && (
+              <RiskBadge nivel={esApocrifo ? "danger" : "ok"} label={esApocrifo ? "Figura como apócrifo" : "No es apócrifo"} />
+            )}
+            <ComexEtiqueta cuit={cuit} />
+          </div>
         </div>
         <div className="flex flex-col items-end gap-2">
-          {scoreRadar && infoScoreRadar ? (
-            <RiskBadge nivel={infoScoreRadar.nivel} label={`Score Radar · ${scoreRadar.label}`} />
-          ) : (
-            <RiskBadge nivel={infoSituacion.nivel} label={`${peorSituacion} · ${infoSituacion.label}`} />
-          )}
           <a
             href={pdfInstance.url ?? undefined}
             download={`radar-informe-${cuit}.pdf`}
@@ -172,7 +189,7 @@ export function ResultPanel({ data }: { data: ConsultaCompleta }) {
         </div>
       </div>
 
-      <InformeIA data={data} />
+      {ejemplo ? ejemplo.ia && <InformeIA data={data} ejemplo={ejemplo.ia} /> : <InformeIA data={data} />}
 
       {/* Alerta grave: CUIT limitada o cancelada por ARCA. Se muestra
           arriba de todo porque es más relevante que cualquier otro dato
@@ -468,6 +485,9 @@ export function ResultPanel({ data }: { data: ConsultaCompleta }) {
           <p className="text-sm text-(--fg-muted)">No se pudo verificar la base de apócrifos.</p>
         )}
       </Card>
+
+      {/* Comercio exterior — después de datos fiscales y apócrifos, antes del detalle de BCRA */}
+      <ComexTarjeta cuit={cuit} />
 
       {/* Detalle por entidad — después de ARCA, ya con el panorama fiscal completo */}
       {entidadesActuales.length > 0 && (

@@ -806,7 +806,7 @@ export function InformeRadarPDF({ data }: { data: ConsultaCompleta }) {
         )}
 
         <View style={styles.footer} fixed>
-          <Text>Radar — Trabajo Final Integrador, Diplomatura en IA Aplicada (FCE-UBA)</Text>
+          <Text>Radar · Datos de fuentes oficiales: BCRA y ARCA</Text>
           <Text
             render={({ pageNumber, totalPages }) => `Página ${pageNumber} de ${totalPages}`}
           />
@@ -1132,7 +1132,7 @@ export function InformeRadarPDF({ data }: { data: ConsultaCompleta }) {
         </View>
 
         <View style={styles.footer} fixed>
-          <Text>Radar — Trabajo Final Integrador, Diplomatura en IA Aplicada (FCE-UBA)</Text>
+          <Text>Radar · Datos de fuentes oficiales: BCRA y ARCA</Text>
           <Text
             render={({ pageNumber, totalPages }) => `Página ${pageNumber} de ${totalPages}`}
           />

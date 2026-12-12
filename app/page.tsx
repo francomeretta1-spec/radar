@@ -18,7 +18,7 @@ export default async function Home() {
       <AppHeader email={user.email ?? ""} />
       <Dashboard />
       <footer className="px-6 py-4 text-center text-xs text-(--fg-faint) border-t border-(--border)">
-        Creado por alumno Diplo IA FCE UBA
+        Radar · Datos de fuentes oficiales: BCRA y ARCA.
       </footer>
     </main>
   );

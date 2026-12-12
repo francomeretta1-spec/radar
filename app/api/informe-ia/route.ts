@@ -22,7 +22,7 @@ const MODELO_POR_DEFECTO: Record<Proveedor, string> = {
   openrouter: process.env.OPENROUTER_MODEL || "openrouter/free",
   openai: process.env.OPENAI_MODEL || "gpt-4o-mini",
   anthropic: process.env.ANTHROPIC_MODEL || "claude-3-5-haiku-20241022",
-  gemini: process.env.GEMINI_MODEL || "gemini-2.5-flash",
+  gemini: process.env.GEMINI_MODEL || "gemini-3.6-flash",
   custom: process.env.RADAR_AI_MODEL || "",
 };
 const BASE_URL_SERVIDOR = process.env.RADAR_AI_BASE_URL;
@@ -89,6 +89,8 @@ function construirRequest(proveedor: Proveedor, model: string, contexto: string,
         { role: "user", content: contexto },
       ],
       temperature: 0.3,
+      // En Gemini, pensar poco alcanza para un informe corto y baja el costo.
+      ...(proveedor === "gemini" ? { reasoning_effort: "low" } : {}),
     },
   };
 }
