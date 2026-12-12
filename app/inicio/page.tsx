@@ -34,7 +34,7 @@ const PLANES = [
     items: ["Informe completo por CUIT", "Comercio exterior con todas las pestañas", "Descarga en PDF y Excel"] },
   { nombre: "Informe suelto", precio: "$6.900", nota: "Un informe completo de un CUIT, sin suscripción.", boton: "Comprar informe", destacado: false,
     items: ["Situación en BCRA y Score Radar", "Datos fiscales de ARCA y apócrifos", "Descarga en PDF"] },
-  { nombre: "Plan Básico", precio: "$24.900", por: "por mes", nota: "Para controlar clientes y proveedores.", boton: "Elegir Básico", destacado: false,
+  { nombre: "Plan Básico", precio: "$29.900", por: "por mes", nota: "Para controlar clientes y proveedores.", boton: "Elegir Básico", destacado: false,
     items: ["Consultas de CUIT todos los meses", "BCRA, ARCA y apócrifos", "Descarga en PDF"] },
   { nombre: "Plan Pro", precio: "$59.900", por: "por mes", nota: "Todo Radar, con comercio exterior.", boton: "Elegir Pro", destacado: true,
     items: ["Todo lo del plan Básico", "Comercio exterior desde 2017", "Mis búsquedas, productos e importadores", "Descarga en Excel", "Informe con IA"] },
