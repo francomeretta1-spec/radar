@@ -138,7 +138,7 @@ export function ComexTarjeta({ cuit }: { cuit: string }) {
             </div>
           )}
 
-          <a href={`/comex?importador=${d.nombres[0].id}`} className="inline-flex items-center gap-1.5 text-sm text-(--radar) hover:underline">
+          <a href={`/comex?importador=${d.nombres.map((x) => x.id).join(",")}&nombre=${encodeURIComponent(d.nombres.map((x) => x.nombre).join("|"))}${d.historia.desde ? `&desde=${d.historia.desde}` : ""}`} className="inline-flex items-center gap-1.5 text-sm text-(--radar) hover:underline">
             Ver todo en Comercio exterior <ArrowRight size={14} />
           </a>
         </div>

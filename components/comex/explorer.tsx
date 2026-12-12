@@ -125,11 +125,20 @@ export function ComexExplorer() {
     if (data) setVista({ tipo: "producto", data });
   }
 
-  // Desde el informe de "Consultar CUIT": /comex?importador=ID abre la ficha.
+  // Desde el informe de "Consultar CUIT": /comex?importador=ID&nombre=...&desde=AAAAMM
+  // abre Mis búsquedas con ese importador como filtro y la búsqueda hecha.
+  const [inicial, setInicial] = useState<{ importadores: { codigo: string; nombre: string }[]; desde: number | null } | null>(null);
   useEffect(() => {
-    const id = Number(new URLSearchParams(window.location.search).get("importador"));
-    if (Number.isInteger(id) && id > 0) abrirImportador(id, "12");
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    const sp = new URLSearchParams(window.location.search);
+    const ids = (sp.get("importador") ?? "").split(",").map(Number).filter((x) => Number.isInteger(x) && x > 0).slice(0, 10);
+    if (ids.length) {
+      const nombres = (sp.get("nombre") ?? "").split("|");
+      const desde = Number(sp.get("desde"));
+      setInicial({
+        importadores: ids.map((id, i) => ({ codigo: String(id), nombre: nombres[i] || `Importador ${id}` })),
+        desde: /^\d{6}$/.test(String(desde)) ? desde : null,
+      });
+    }
   }, []);
 
   function onSubmit(e: React.FormEvent) {
@@ -203,7 +212,7 @@ export function ComexExplorer() {
       </div>
 
       <div className={modo === "busqueda" ? "" : "hidden"}>
-        <BusquedaComex onImportador={(id) => abrirImportador(id)} onProducto={(ncm) => abrirProducto(ncm)} />
+        <BusquedaComex key={inicial ? inicial.importadores.map((x) => x.codigo).join(",") : "inicio"} inicial={inicial} onImportador={(id) => abrirImportador(id)} onProducto={(ncm) => abrirProducto(ncm)} />
       </div>
 
       {modo !== "busqueda" && (

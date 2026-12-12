@@ -124,7 +124,10 @@ const etiquetas = (expo: boolean): Record<Campo | "palabra", string> => ({
   palabra: "Descripción", ncm: "Partida", imp: "Importador", pais: expo ? "País de destino" : "País de origen", via: "Vía", aduana: "Aduana",
 });
 
-export function BusquedaComex({ flujo = "impo", onImportador, onProducto }: { flujo?: Flujo; onImportador: (id: number) => void; onProducto: (ncm: string) => void }) {
+export function BusquedaComex({ flujo = "impo", inicial, onImportador, onProducto }: {
+  flujo?: Flujo; inicial?: { importadores: Opcion[]; desde: number | null } | null;
+  onImportador: (id: number) => void; onProducto: (ncm: string) => void;
+}) {
   const expo = flujo === "expo";
   const ETIQUETAS = etiquetas(expo);
   const GUARDADAS = expo ? GUARDADAS_EXPO : GUARDADAS_IMPO;
@@ -155,7 +158,12 @@ export function BusquedaComex({ flujo = "impo", onImportador, onProducto }: { fl
       if (!r.ok) { setErrorOp(body.error || "No se pudo cargar la búsqueda."); return; }
       setOp(body);
       const ultimo = body.meses.ultimo as number | null;
-      if (ultimo) setF((x) => ({ ...x, desde: ultimo, hasta: ultimo }));
+      if (ultimo && inicial) {
+        // Viene del informe de un CUIT: todo lo que importó, con todas las pestañas.
+        const primero = (body.meses.primero as number | null) ?? ultimo;
+        const desde = Math.min(ultimo, Math.max(primero, inicial.desde ?? primero));
+        buscar({ ...vacio(desde, ultimo), imp: inicial.importadores.map((x) => ({ codigo: x.codigo, nombre: nombreLegible(x.nombre) })) });
+      } else if (ultimo) setF((x) => ({ ...x, desde: ultimo, hasta: ultimo }));
     }).catch(() => setErrorOp("No se pudo cargar la búsqueda."));
     setGuardadas(leer(GUARDADAS, []));
     setMisProductos(leer(MIS_PRODUCTOS, []));
