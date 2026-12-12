@@ -7,7 +7,7 @@ import { usd, numero, periodoLabel, DescNcm, type Mes, type Monto } from "@/comp
 
 // Comercio exterior de un CUIT dentro del informe de "Consultar CUIT":
 // una etiqueta "Importador" arriba y un resumen de sus importaciones.
-type ComexCuit =
+export type ComexCuit =
   | { importador: false }
   | {
       importador: true;
@@ -23,6 +23,10 @@ type ComexCuit =
 
 // Una sola consulta por CUIT aunque la usen la etiqueta y la tarjeta.
 const cache = new Map<string, Promise<ComexCuit | null>>();
+// Para el informe de ejemplo: datos fijos en lugar de consultar la base.
+export function precargarComex(cuit: string, d: ComexCuit) {
+  cache.set(cuit, Promise.resolve(d));
+}
 function pedir(cuit: string) {
   if (!cache.has(cuit)) {
     cache.set(cuit, fetch(`/api/comex/cuit/${cuit}`).then((r) => (r.ok ? r.json() : null)).catch(() => null));

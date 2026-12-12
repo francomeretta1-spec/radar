@@ -30,7 +30,7 @@ export async function updateSession(request: NextRequest) {
   const path = request.nextUrl.pathname
   const isAuthRoute = path.startsWith('/login') || path.startsWith('/registro')
   // Página de inicio pública y su consulta de vista previa (con límite por IP).
-  const isPublic = path === '/inicio' || path.startsWith('/api/publico/')
+  const isPublic = path === '/inicio' || path === '/inicio/ejemplo' || path.startsWith('/api/publico/')
 
   if (!user && !isAuthRoute && !isPublic) {
     const url = request.nextUrl.clone()

@@ -43,7 +43,8 @@ function formatoMonedaAR(monto: number) {
   return new Intl.NumberFormat("es-AR", { style: "currency", currency: "ARS" }).format(monto);
 }
 
-export function ResultPanel({ data }: { data: ConsultaCompleta }) {
+// `ejemplo`: informe de muestra de la página de inicio, con un texto de IA fijo (null = sin IA).
+export function ResultPanel({ data, ejemplo }: { data: ConsultaCompleta; ejemplo?: { ia: string | null } }) {
   const { bcra, arca, arcaError, padron13, apoc, cuit } = data;
 
   const [pdfInstance] = usePDF({ document: <InformeRadarPDF data={data} /> });
@@ -188,7 +189,7 @@ export function ResultPanel({ data }: { data: ConsultaCompleta }) {
         </div>
       </div>
 
-      <InformeIA data={data} />
+      {ejemplo ? ejemplo.ia && <InformeIA data={data} ejemplo={ejemplo.ia} /> : <InformeIA data={data} />}
 
       {/* Alerta grave: CUIT limitada o cancelada por ARCA. Se muestra
           arriba de todo porque es más relevante que cualquier otro dato

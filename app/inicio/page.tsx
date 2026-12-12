@@ -93,6 +93,9 @@ export default async function Inicio() {
           <div className="mt-8 text-left">
             <BuscadorPublico logueado={!!user} />
           </div>
+          <p className="mt-3 text-sm text-(--fg-muted)">
+            ¿Querés ver cómo es? <Link href="/inicio/ejemplo" className="font-medium text-(--radar) hover:underline">Mirá un informe de ejemplo →</Link>
+          </p>
           {r && (
             <div className="mt-8 flex flex-wrap justify-center gap-x-8 gap-y-3 text-sm text-(--fg-muted)">
               {r.empresas && r.empresas > 0 ? <span><strong className="text-(--fg) font-display text-lg">{miles(r.empresas)}</strong> empresas</span> : null}
@@ -132,6 +135,9 @@ export default async function Inicio() {
                 <p className="text-sm text-(--fg-muted)">{f.texto}</p>
               </div>
             ))}
+          </div>
+          <div className="mt-8 text-center">
+            <Link href="/inicio/ejemplo" className="inline-block rounded-lg border border-(--radar) bg-(--bg) px-5 py-3 text-sm font-medium text-(--radar) hover:bg-(--radar-glow)">Ver informe de ejemplo</Link>
           </div>
         </div>
       </section>

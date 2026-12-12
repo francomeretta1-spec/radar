@@ -76,8 +76,8 @@ function renderInforme(texto: string) {
   return bloques;
 }
 
-export function InformeIA({ data }: { data: ConsultaCompleta }) {
-  const [estado, setEstado] = useState<Estado>({ tipo: "listo" });
+export function InformeIA({ data, ejemplo }: { data: ConsultaCompleta; ejemplo?: string }) {
+  const [estado, setEstado] = useState<Estado>(ejemplo ? { tipo: "ok", texto: ejemplo } : { tipo: "listo" });
   const [proveedor, setProveedor] = useState<Proveedor>("openrouter");
   const [apiKey, setApiKey] = useState("");
   const [model, setModel] = useState(PROVEEDORES[0].modeloPorDefecto);
@@ -308,13 +308,13 @@ export function InformeIA({ data }: { data: ConsultaCompleta }) {
       {estado.tipo === "ok" && (
         <div>
           <div>{renderInforme(estado.texto)}</div>
-          <button
+          {!ejemplo && <button
             onClick={() => setEstado({ tipo: "listo" })}
             className="flex items-center gap-1.5 text-xs text-(--fg-muted) hover:text-(--radar) transition-colors mt-2"
           >
             <RefreshCw size={12} />
             Generar otro informe
-          </button>
+          </button>}
           <p className="text-[11px] text-(--fg-faint) mt-3">
             Generado automáticamente por IA a partir de los datos de este informe. Puede contener errores;
             la decisión final es tuya.
