@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { comexContexto } from "@/lib/comex/auth";
-import { n, rangoPeriodos } from "@/lib/comex/db";
+import { n, rangoPeriodos, errorComex } from "@/lib/comex/db";
 import { nombreAduana, nombrePais, nombreUnidad, nombreVia } from "@/lib/comex/codigos";
 
 // Todo lo que importó un importador en el rango: por mes, producto, país, aduana y vía.
@@ -47,7 +47,7 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
       aduanas: aduanas.rows.map((x) => ({ nombre: nombreAduana(x.codigo, x.nombre), fob: n(x.fob) })),
       vias: vias.rows.map((x) => ({ nombre: nombreVia(x.codigo), fob: n(x.fob) })),
     });
-  } catch {
-    return NextResponse.json({ error: "No se pudo consultar la base de comercio exterior." }, { status: 502 });
+  } catch (e) {
+    return errorComex(e, "No se pudo consultar la base de comercio exterior.");
   }
 }

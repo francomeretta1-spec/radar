@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { comexContexto } from "@/lib/comex/auth";
-import { n, normalizarNcm, rangoPeriodos } from "@/lib/comex/db";
+import { n, normalizarNcm, rangoPeriodos, errorComex } from "@/lib/comex/db";
 import { nombrePais, nombreUnidad } from "@/lib/comex/codigos";
 
 // Todos los importadores de una posición arancelaria (o de un capítulo/partida, por prefijo).
@@ -50,7 +50,7 @@ export async function GET(request: NextRequest) {
         desde: x.desde, hasta: x.hasta,
       })),
     });
-  } catch {
-    return NextResponse.json({ error: "No se pudo consultar la base de comercio exterior." }, { status: 502 });
+  } catch (e) {
+    return errorComex(e, "No se pudo consultar la base de comercio exterior.");
   }
 }

@@ -1,4 +1,5 @@
 import { Pool } from "pg";
+import { NextResponse } from "next/server";
 
 // Base de comercio exterior (Postgres en el VPS). Solo lectura desde RADAR.
 const globalComex = globalThis as unknown as { comexPool?: Pool };
@@ -7,7 +8,7 @@ export function comexDb(): Pool | null {
   const url = process.env.COMEX_DATABASE_URL;
   if (!url) return null;
   if (!globalComex.comexPool) {
-    globalComex.comexPool = new Pool({ connectionString: url, max: 3, statement_timeout: 20000 });
+    globalComex.comexPool = new Pool({ connectionString: url, max: 3, statement_timeout: 20000, connectionTimeoutMillis: 8000 });
   }
   return globalComex.comexPool;
 }
@@ -38,3 +39,20 @@ export function normalizarNcm(raw: string): string | null {
 }
 
 export const n = (v: unknown) => Number(v ?? 0);
+
+// Si el problema es llegar a la base (puerto cerrado, clave mal, VPS apagado) lo dice claro;
+// si no, devuelve el mensaje de la consulta.
+export function errorComex(e: unknown, mensaje: string, status = 502) {
+  const err = e as { code?: string; message?: string };
+  const texto = `${err?.code ?? ""} ${err?.message ?? ""}`;
+  if (/ECONNREFUSED|ETIMEDOUT|EHOSTUNREACH|ENOTFOUND|timeout exceeded when trying to connect|Connection terminated/i.test(texto)) {
+    console.error("comex: sin conexión con la base", texto);
+    return NextResponse.json({ error: "No se pudo conectar con la base de comercio exterior (el servidor no responde en ese puerto)." }, { status: 503 });
+  }
+  if (/28P01|password authentication failed/i.test(texto)) {
+    console.error("comex: clave rechazada", texto);
+    return NextResponse.json({ error: "La base de comercio exterior rechazó el usuario o la contraseña configurados." }, { status: 503 });
+  }
+  console.error("comex:", texto);
+  return NextResponse.json({ error: mensaje }, { status });
+}

@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { comexContexto } from "@/lib/comex/auth";
+import { errorComex } from "@/lib/comex/db";
 import { ErrorBusqueda } from "@/lib/comex/buscar";
 import { MAX_DESCARGA, consultarRegistros } from "@/lib/comex/registros";
 
@@ -16,6 +17,6 @@ export async function GET(request: NextRequest) {
     return NextResponse.json({ total: r.total, pagina, porPagina: POR_PAGINA, maxDescarga: MAX_DESCARGA, registros: r.registros });
   } catch (e) {
     if (e instanceof ErrorBusqueda) return NextResponse.json({ error: e.message }, { status: e.status });
-    return NextResponse.json({ error: "No se pudo traer el detalle. Probá acotar el período o el producto." }, { status: 502 });
+    return errorComex(e, "No se pudo traer el detalle. Probá acotar el período o el producto.");
   }
 }

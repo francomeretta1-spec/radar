@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { comexContexto } from "@/lib/comex/auth";
-import { n, rangoPeriodos } from "@/lib/comex/db";
+import { n, rangoPeriodos, errorComex } from "@/lib/comex/db";
 
 // Busca importadores por nombre y devuelve lo importado en el rango.
 export async function GET(request: NextRequest) {
@@ -34,7 +34,7 @@ export async function GET(request: NextRequest) {
       rango: r,
       resultados: rows.map((x) => ({ id: x.id, nombre: x.nombre, cuit: x.cuit, fob: n(x.fob), despachos: n(x.despachos), desde: x.desde, hasta: x.hasta })),
     });
-  } catch {
-    return NextResponse.json({ error: "No se pudo consultar la base de comercio exterior." }, { status: 502 });
+  } catch (e) {
+    return errorComex(e, "No se pudo consultar la base de comercio exterior.");
   }
 }

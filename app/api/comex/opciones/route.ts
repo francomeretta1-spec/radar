@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { comexContexto } from "@/lib/comex/auth";
+import { errorComex } from "@/lib/comex/db";
 import { nombreAduana, nombrePais, nombreVia } from "@/lib/comex/codigos";
 
 // Valores para armar los filtros: meses disponibles, países, vías y aduanas.
@@ -29,7 +30,7 @@ export async function GET() {
       aduanas: aduanas.rows.map((x) => ({ codigo: x.codigo, nombre: nombreAduana(x.codigo, x.nombre) })).sort(orden),
       descripciones: !!ncm.rows[0]?.hay,
     });
-  } catch {
-    return NextResponse.json({ error: "No se pudo consultar la base de comercio exterior." }, { status: 502 });
+  } catch (e) {
+    return errorComex(e, "No se pudo consultar la base de comercio exterior.");
   }
 }

@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import ExcelJS from "exceljs";
 import { comexContexto } from "@/lib/comex/auth";
+import { errorComex } from "@/lib/comex/db";
 import { ErrorBusqueda, ejecutarBusqueda, type ResultadoBusqueda } from "@/lib/comex/buscar";
 import { MAX_DESCARGA, consultarRegistros } from "@/lib/comex/registros";
 import type { Filtros } from "@/lib/comex/filtros";
@@ -171,6 +172,6 @@ export async function GET(request: NextRequest) {
     });
   } catch (e) {
     if (e instanceof ErrorBusqueda) return NextResponse.json({ error: e.message }, { status: e.status });
-    return NextResponse.json({ error: "No se pudo armar el Excel. Probá acotar el período." }, { status: 502 });
+    return errorComex(e, "No se pudo armar el Excel. Probá acotar el período.");
   }
 }
