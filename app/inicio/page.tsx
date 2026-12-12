@@ -36,7 +36,7 @@ const PASOS = [
 ];
 
 const PREGUNTAS = [
-  { p: "¿De dónde salen los datos?", r: "De fuentes oficiales: la Central de Deudores del BCRA, el padrón y la base de contribuyentes no confiables de ARCA, y los archivos de comercio exterior que publica ARCA." },
+  { p: "¿De dónde salen los datos?", r: "De fuentes oficiales: BCRA y ARCA." },
   { p: "¿Qué tan actualizada está la información?", r: "BCRA y ARCA se consultan en el momento en que buscás el CUIT. Comercio exterior se actualiza todos los meses, cuando ARCA publica los datos nuevos." },
   { p: "¿Necesito tarjeta para la prueba gratis?", r: `No. Te registrás con tu correo y usás Radar ${DIAS_PRUEBA} días. Al terminar, elegís el plan que te sirva.` },
   { p: "¿Puedo cambiar de plan o darlo de baja?", r: "Sí, los planes son mensuales y sin permanencia. Podés subir, bajar o cancelar cuando quieras." },
