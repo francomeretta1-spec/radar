@@ -161,7 +161,7 @@ export function ComexExplorer() {
       <div className="mb-6">
         <h1 className="font-display text-2xl font-semibold text-(--radar) mb-1">Comercio exterior</h1>
         <p className="text-sm text-(--fg-muted)">
-          Importaciones declaradas en la Aduana desde 2017, según los datos públicos de ARCA.
+          Importaciones declaradas en la Aduana desde 2017, según los datos de ARCA.
         </p>
       </div>
 
