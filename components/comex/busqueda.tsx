@@ -159,9 +159,9 @@ export function BusquedaComex({ flujo = "impo", inicial, onImportador, onProduct
       setOp(body);
       const ultimo = body.meses.ultimo as number | null;
       if (ultimo && inicial) {
-        // Viene del informe de un CUIT: todo lo que importó, con todas las pestañas.
+        // Viene del informe de un CUIT: sus últimos 12 meses, con todas las pestañas.
         const primero = (body.meses.primero as number | null) ?? ultimo;
-        const desde = Math.min(ultimo, Math.max(primero, inicial.desde ?? primero));
+        const desde = Math.max(primero, restarMeses(ultimo, 11));
         buscar({ ...vacio(desde, ultimo), imp: inicial.importadores.map((x) => ({ codigo: x.codigo, nombre: nombreLegible(x.nombre) })) });
       } else if (ultimo) setF((x) => ({ ...x, desde: ultimo, hasta: ultimo }));
     }).catch(() => setErrorOp("No se pudo cargar la búsqueda."));
