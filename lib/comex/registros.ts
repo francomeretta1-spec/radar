@@ -2,7 +2,7 @@ import type { Pool } from "pg";
 import { n } from "@/lib/comex/db";
 import { ErrorBusqueda } from "@/lib/comex/buscar";
 import { armarWhere, leerFiltros, posicionesPorPalabra } from "@/lib/comex/filtros";
-import { nombreAduana, nombrePais, nombreUnidad, nombreVia } from "@/lib/comex/codigos";
+import { desglosarImpuestos, nombreAduana, nombreMoneda, nombrePais, nombreUnidad, nombreVia } from "@/lib/comex/codigos";
 
 export const MAX_DESCARGA = 50000;
 
@@ -23,8 +23,7 @@ export async function consultarRegistros(db: Pool, sp: URLSearchParams, { limite
     db.query(
       `select i.periodo, i.aduana, a.nombre aduana_nombre, i.destinacion, i.item, m.nombre importador, m.cuit, i.ncm, d.descripcion,
               i.pais_origen, po.nombre pais_origen_nombre, i.pais_procedencia, pp.nombre pais_procedencia_nombre,
-              i.via, i.unidad, i.cantidad, i.fob_usd, i.divisa,
-              (select sum(value::numeric) from jsonb_each_text(i.impuestos) where value ~ '^-?[0-9.]+$') impuestos
+              i.via, i.unidad, i.cantidad, i.fob_usd, i.divisa, i.fob_total_despacho, i.impuestos
        from comex_impo_item i
        join comex_importador m on m.id = i.importador_id
        left join comex_aduana a on a.codigo = i.aduana
@@ -59,7 +58,12 @@ export async function consultarRegistros(db: Pool, sp: URLSearchParams, { limite
       kg,
       fob: n(x.fob_usd),
       precio: cantidad > 0 ? n(x.fob_usd) / cantidad : null,
-      impuestos: x.impuestos === null ? null : n(x.impuestos),
+      moneda: nombreMoneda(x.divisa),
+      fobTotalDespacho: x.fob_total_despacho === null ? null : n(x.fob_total_despacho),
+      ...(() => {
+        const d = desglosarImpuestos(x.impuestos);
+        return { impuestos: d.detalle.length ? d.total : null, garantia: d.garantia, impuestosDetalle: d.detalle, impuestosPorGrupo: d.porGrupo };
+      })(),
     };
   });
   return { filtros: f, total: cuenta ? n(cuenta.rows[0].total) : registros.length, registros };

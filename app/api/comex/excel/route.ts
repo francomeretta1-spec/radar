@@ -1,3 +1,4 @@
+import { GRUPOS_IMPUESTO } from "@/lib/comex/codigos";
 import { NextRequest, NextResponse } from "next/server";
 import ExcelJS from "exceljs";
 import { comexContexto } from "@/lib/comex/auth";
@@ -143,19 +144,36 @@ export async function GET(request: NextRequest) {
       f = r.filtros;
       const ws = wb.addWorksheet("Detalle");
       encabezado(ws, descripcionFiltros(f, await nombresDe(f)), f, r.registros.length);
-      filaTitulos(ws,
-        ["Partida Aduanera", "Descripción de la Partida Aduanera", "Aduana", "Reg. Aduana", "Ítem", "Mes", "Cod. Tributario", "Importador",
-          "Kg (neto)", "Qty", "Und", "U$ FOB Tot", "U$ FOB Und", "País de Origen", "País de Procedencia", "Vía", "Impuestos pagados"],
-        [14, 50, 22, 20, 6, 10, 14, 34, 14, 12, 10, 14, 12, 18, 18, 12, 16]);
+      const grupos = GRUPOS_IMPUESTO.filter((g) => g !== "En garantía" && r.registros.some((x) => x.impuestosPorGrupo[g]));
+      const titulos = ["Partida Aduanera", "Descripción de la Partida Aduanera", "Aduana", "Reg. Aduana", "Ítem", "Mes", "Cod. Tributario", "Importador",
+        "Kg (neto)", "Qty", "Und", "U$ FOB Tot", "U$ FOB Und", "País de Origen", "País de Procedencia", "Vía", "Moneda del despacho", "FOB total del despacho (en su moneda)",
+        ...grupos.map((g) => `U$ ${g}`), "U$ Total impuestos", "U$ En garantía"];
+      filaTitulos(ws, titulos, [14, 50, 22, 20, 6, 10, 14, 34, 14, 12, 10, 14, 12, 18, 18, 12, 16, 18, ...grupos.map(() => 16), 16, 14]);
       r.registros.forEach((x, i) => {
         ws.getRow(7 + i).values = [
           x.ncm, x.descripcion, x.aduana, x.despacho, x.item, `${x.periodo.slice(4)}/${x.periodo.slice(0, 4)}`, x.cuit, legible(x.importador),
-          x.kg, x.cantidad, x.unidad, x.fob, x.precio, x.paisOrigen.toUpperCase(), x.paisProcedencia?.toUpperCase() ?? null, x.via.toUpperCase(), x.impuestos,
+          x.kg, x.cantidad, x.unidad, x.fob, x.precio, x.paisOrigen.toUpperCase(), x.paisProcedencia?.toUpperCase() ?? null, x.via.toUpperCase(),
+          x.moneda, x.fobTotalDespacho, ...grupos.map((g) => x.impuestosPorGrupo[g] ?? null), x.impuestos, x.garantia || null,
         ];
       });
-      for (const c of [9, 10, 12, 17]) ws.getColumn(c).numFmt = "#,##0.00";
+      for (let c = 9; c <= titulos.length; c++) if (c !== 11 && c !== 13 && (c < 14 || c > 17)) ws.getColumn(c).numFmt = "#,##0.00";
       ws.getColumn(13).numFmt = "#,##0.000";
-      ws.autoFilter = { from: { row: 6, column: 1 }, to: { row: 6, column: 17 } };
+      ws.autoFilter = { from: { row: 6, column: 1 }, to: { row: 6, column: titulos.length } };
+
+      // Segunda hoja: un renglón por concepto liquidado, con su código y nombre.
+      const wi = wb.addWorksheet("Impuestos por ítem");
+      encabezado(wi, descripcionFiltros(f, await nombresDe(f)), f, r.registros.length);
+      filaTitulos(wi, ["Reg. Aduana", "Ítem", "Mes", "Importador", "Partida Aduanera", "Código", "Concepto", "Grupo", "U$ Monto"], [20, 6, 10, 34, 14, 8, 44, 26, 14]);
+      let fila = 7;
+      const TOPE = 200000;
+      for (const x of r.registros) {
+        if (fila - 7 >= TOPE) break;
+        for (const t of x.impuestosDetalle) {
+          wi.getRow(fila++).values = [x.despacho, x.item, `${x.periodo.slice(4)}/${x.periodo.slice(0, 4)}`, legible(x.importador), x.ncm, t.codigo, t.nombre, t.grupo, t.monto];
+        }
+      }
+      wi.getColumn(9).numFmt = "#,##0.00";
+      wi.autoFilter = { from: { row: 6, column: 1 }, to: { row: 6, column: 9 } };
     } else {
       const r = await ejecutarBusqueda(db, sp);
       f = r.filtros;

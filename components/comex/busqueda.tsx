@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import { Search, X, Bookmark, FileSpreadsheet, ArrowDownUp, ArrowDown, ArrowUp, RotateCcw, Trash2 } from "lucide-react";
 import { Card } from "@/components/ui/card";
 import { Cell, Pie, PieChart, ResponsiveContainer, Tooltip } from "recharts";
@@ -50,6 +50,8 @@ type Registro = {
   periodo: string; aduana: string; despacho: string; item: number; importador: string; cuit: string | null;
   ncm: string; descripcion: string | null; paisOrigen: string; paisProcedencia: string | null; via: string;
   unidad: string; cantidad: number; fob: number; precio: number | null; impuestos: number | null;
+  moneda: string | null; fobTotalDespacho: number | null; garantia: number;
+  impuestosDetalle: { codigo: string; nombre: string; grupo: string; monto: number }[];
 };
 type Registros = { total: number; pagina: number; porPagina: number; maxDescarga: number; registros: Registro[] };
 
@@ -838,11 +840,25 @@ function Torta<T extends Fila>({ titulo, filas, total, etiqueta }: { titulo: str
   );
 }
 
+type Concepto = Registro["impuestosDetalle"][number];
+function agrupar(detalle: Concepto[]) {
+  const grupos: { grupo: string; monto: number; conceptos: Concepto[] }[] = [];
+  for (const t of detalle) {
+    let g = grupos.find((x) => x.grupo === t.grupo);
+    if (!g) { g = { grupo: t.grupo, monto: 0, conceptos: [] }; grupos.push(g); }
+    g.monto += t.monto;
+    g.conceptos.push(t);
+  }
+  return grupos;
+}
+
 function RegistrosVista({ filtros }: { filtros: Filtros }) {
   const [pagina, setPagina] = useState(1);
   const [data, setData] = useState<Registros | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [cargando, setCargando] = useState(false);
+  const [abierto, setAbierto] = useState<string | null>(null);
+  const clave = (r: Registro) => `${r.despacho}-${r.item}`;
   const qs = query(filtros);
 
   useEffect(() => {
@@ -883,12 +899,14 @@ function RegistrosVista({ filtros }: { filtros: Filtros }) {
               <th className={th}>País origen</th>
               <th className={th}>Vía</th>
               <th className={th}>Aduana · despacho</th>
+              <th className={th}>US$ Impuestos</th>
               <th className={th + " text-left"}>Descripción de la posición</th>
             </tr>
           </thead>
           <tbody>
             {data.registros.map((r, i) => (
-              <tr key={`${r.despacho}-${r.item}`} className="border-b border-(--border-soft) align-top">
+              <Fragment key={clave(r)}>
+              <tr className="border-b border-(--border-soft) align-top">
                 <td className="px-2 py-1.5 text-right text-(--fg-faint)">{(data.pagina - 1) * data.porPagina + i + 1}</td>
                 <td className="px-2 py-1.5 text-center whitespace-nowrap">{periodoLabel(r.periodo)}</td>
                 <td className="px-2 py-1.5 text-center font-mono whitespace-nowrap">{r.ncm}</td>
@@ -900,8 +918,40 @@ function RegistrosVista({ filtros }: { filtros: Filtros }) {
                 <td className="px-2 py-1.5 text-center">{r.paisOrigen}{r.paisProcedencia && r.paisProcedencia !== r.paisOrigen ? <p className="text-(--fg-faint)">vía {r.paisProcedencia}</p> : null}</td>
                 <td className="px-2 py-1.5 text-center">{r.via}</td>
                 <td className="px-2 py-1.5 text-center whitespace-nowrap">{r.aduana}<p className="font-mono text-(--fg-faint)">{r.despacho} · {r.item}</p></td>
+                <td className="px-2 py-1.5 text-right whitespace-nowrap">
+                  {r.impuestos !== null ? (
+                    <button onClick={() => setAbierto(abierto === clave(r) ? null : clave(r))} className="underline decoration-dotted text-(--fg) hover:text-(--radar)" title="Ver el desglose">
+                      {numero(r.impuestos, 2)}
+                    </button>
+                  ) : "—"}
+                </td>
                 <td className="px-2 py-1.5 min-w-96"><DescNcm texto={r.descripcion} className="text-(--fg-muted)" /></td>
               </tr>
+              {abierto === clave(r) && (
+                <tr className="bg-(--surface-raised) border-b border-(--border-soft)">
+                  <td colSpan={13} className="px-4 py-3">
+                    <p className="font-medium text-(--fg) mb-2">
+                      Impuestos del ítem {r.item} del despacho {r.despacho}
+                    </p>
+                    <table className="text-xs">
+                      <tbody>
+                        {agrupar(r.impuestosDetalle).map((g) => (
+                          <tr key={g.grupo} title={g.conceptos.map((t) => `${t.codigo} ${t.nombre}: US$ ${numero(t.monto, 2)}`).join("\n")}>
+                            <td className="pr-4 py-0.5 text-(--fg-faint) font-mono">{g.conceptos.map((t) => t.codigo).slice(0, 3).join(", ")}{g.conceptos.length > 3 ? "…" : ""}</td>
+                            <td className="pr-4 py-0.5 text-(--fg)">{g.grupo === "En garantía" ? "En garantía (no pagado)" : g.grupo}</td>
+                            <td className="pr-4 py-0.5 text-(--fg-faint)">{g.conceptos.length > 1 ? (g.grupo === "Ingresos brutos" ? `percepción en ${g.conceptos.length} jurisdicciones` : g.conceptos.map((t) => t.nombre).join(" + ")) : g.conceptos[0].nombre !== g.grupo ? g.conceptos[0].nombre : ""}</td>
+                            <td className="py-0.5 text-right">US$ {numero(g.monto, 2)}</td>
+                          </tr>
+                        ))}
+                        <tr className="font-semibold border-t border-(--border)">
+                          <td /><td className="pr-4 py-1">Total pagado</td><td /><td className="py-1 text-right">US$ {numero(r.impuestos ?? 0, 2)}</td>
+                        </tr>
+                      </tbody>
+                    </table>
+                  </td>
+                </tr>
+              )}
+              </Fragment>
             ))}
           </tbody>
         </table>
