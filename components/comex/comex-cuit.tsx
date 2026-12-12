@@ -14,7 +14,7 @@ type ComexCuit =
       coincidencia: "confirmado" | "posible";
       nombres: { id: number; nombre: string }[];
       historia: { desde: number | null; hasta: number | null; fob: number; despachos: number };
-      ultimo: { fob: number; despachos: number; meses: number };
+      ultimo: { fob: number; registros: number; meses: number };
       rango: { desde: number; hasta: number };
       porMes: Mes[];
       productos: { ncm: string; descripcion: string | null; fob: number }[];
@@ -79,7 +79,7 @@ export function ComexTarjeta({ cuit }: { cuit: string }) {
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
             {[
               ["Importado, últimos 12 meses", usd(d.ultimo.fob)],
-              ["Despachos, últimos 12 meses", numero(d.ultimo.despachos)],
+              ["Registros, últimos 12 meses", numero(d.ultimo.registros)],
               ["Meses con importaciones", `${d.ultimo.meses} de 12`],
               ["Total desde " + (d.historia.desde ? periodoLabel(d.historia.desde) : "2018"), usd(d.historia.fob)],
             ].map(([label, valor]) => (

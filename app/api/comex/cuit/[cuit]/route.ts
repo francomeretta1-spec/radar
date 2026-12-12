@@ -31,7 +31,7 @@ export async function GET(_request: NextRequest, { params }: { params: Promise<{
     const f = "i.importador_id = any($1::int[]) and i.periodo between $2 and $3";
     const [historia, totales, mes, productos, paises] = await Promise.all([
       db.query(`select min(periodo) desde, max(periodo) hasta, coalesce(sum(fob_usd),0) fob, coalesce(sum(despachos),0) despachos from comex_importador_mes where importador_id = any($1::int[])`, [ids]),
-      db.query(`select coalesce(sum(fob_usd),0) fob, coalesce(sum(despachos),0) despachos, count(distinct periodo) meses from comex_importador_mes i where ${f}`, args),
+      db.query(`select coalesce(sum(fob_usd),0) fob, coalesce(sum(items),0) registros, count(distinct periodo) meses from comex_impo i where ${f}`, args),
       db.query(`select periodo, sum(fob_usd) fob from comex_importador_mes i where ${f} group by periodo order by periodo`, args),
       db.query(`select i.ncm, max(d.descripcion) descripcion, sum(i.fob_usd) fob from comex_impo i left join comex_ncm d on d.codigo = i.ncm where ${f} group by i.ncm order by fob desc limit 5`, args),
       db.query(`select i.pais_origen codigo, max(p.nombre) nombre, sum(i.fob_usd) fob from comex_impo i left join comex_pais p on p.codigo = i.pais_origen where ${f} group by i.pais_origen order by fob desc limit 5`, args),
@@ -43,7 +43,7 @@ export async function GET(_request: NextRequest, { params }: { params: Promise<{
       rango: r,
       nombres: imp.rows.map((x) => ({ id: x.id, nombre: x.nombre })),
       historia: { desde: h.desde, hasta: h.hasta, fob: n(h.fob), despachos: n(h.despachos) },
-      ultimo: { fob: n(t.fob), despachos: n(t.despachos), meses: n(t.meses) },
+      ultimo: { fob: n(t.fob), registros: n(t.registros), meses: n(t.meses) },
       porMes: mes.rows.map((x) => ({ periodo: String(x.periodo), fob: n(x.fob) })),
       productos: productos.rows.map((x) => ({ ncm: x.ncm as string, descripcion: x.descripcion as string | null, fob: n(x.fob) })),
       paises: paises.rows.map((x) => ({ nombre: nombrePais(x.codigo, x.nombre), fob: n(x.fob) })),
