@@ -70,3 +70,12 @@ Se cargan solas cada vez que arranca el cargador:
 - `paises.csv`: códigos de país de ARCA (tabla de países de factura electrónica, que usa los mismos códigos).
 
 Las aduanas están en `esquema.sql` (tabla SINTIA de ARCA, paisesaduanas.zip).
+
+## Conexión de RADAR (Vercel) con la base
+
+1. En EasyPanel, `comex-carga` → Environment: `COMEX_LECTURA_CLAVE` (16 caracteres o más). El cargador crea
+   el usuario `radar_lectura`, que solo puede leer.
+2. En EasyPanel, `comex-db` → Exponer: puerto `15432`.
+3. En Vercel → Settings → Environment Variables:
+   `COMEX_DATABASE_URL=postgres://radar_lectura:CLAVE@IP_DEL_VPS:15432/comex` (Production y Preview).
+4. Las variables nuevas se aplican en la próxima implementación de Vercel.
