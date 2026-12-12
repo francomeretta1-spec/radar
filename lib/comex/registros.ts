@@ -1,7 +1,7 @@
 import type { Pool } from "pg";
 import { n } from "@/lib/comex/db";
 import { ErrorBusqueda } from "@/lib/comex/buscar";
-import { armarWhere, leerFiltros, posicionesPorPalabra } from "@/lib/comex/filtros";
+import { armarWhere, fuentes, leerFiltros, posicionesPorPalabra } from "@/lib/comex/filtros";
 import { desglosarImpuestos, nombreAduana, nombreMoneda, nombrePais, nombreUnidad, nombreVia } from "@/lib/comex/codigos";
 
 export const MAX_DESCARGA = 50000;
@@ -64,6 +64,53 @@ export async function consultarRegistros(db: Pool, sp: URLSearchParams, { limite
         const d = desglosarImpuestos(x.impuestos);
         return { impuestos: d.detalle.length ? d.total : null, garantia: d.garantia, impuestosDetalle: d.detalle, impuestosPorGrupo: d.porGrupo };
       })(),
+    };
+  });
+  return { filtros: f, total: cuenta ? n(cuenta.rows[0].total) : registros.length, registros };
+}
+
+export type RegistroExpo = Awaited<ReturnType<typeof consultarExpo>>["registros"][number];
+
+// Exportaciones: ARCA no publica despachos ni exportador. El detalle es un renglón por
+// mes, aduana, producto, país de destino, vía y unidad, con la cantidad de declaraciones.
+export async function consultarExpo(db: Pool, sp: URLSearchParams, { limite, offset, contar }: { limite: number; offset: number; contar: boolean }) {
+  const { filtros: f } = await leerFiltros(db, sp);
+  let posiciones: string[] | null = null;
+  if (f.palabra) {
+    posiciones = await posicionesPorPalabra(db, f.palabra);
+    if (!posiciones?.length) throw new ErrorBusqueda("No hay productos con esa descripción.", 404);
+  }
+  const { where, args } = armarWhere(f, posiciones);
+  const fu = await fuentes(db, f);
+  const [filas, cuenta] = await Promise.all([
+    db.query(
+      `select i.periodo, i.aduana, a.nombre aduana_nombre, i.ncm, d.descripcion, i.pais_origen, p.nombre pais_nombre, i.via, i.unidad, i.cantidad, i.kg, i.fob_usd, i.items
+       from ${fu.detalle} i
+       left join comex_aduana a on a.codigo = i.aduana
+       left join comex_ncm d on d.codigo = i.ncm
+       left join comex_pais p on p.codigo = i.pais_origen
+       where ${where}
+       order by i.periodo desc, i.fob_usd desc
+       limit ${Math.floor(limite)} offset ${Math.floor(offset)}`,
+      args
+    ),
+    contar ? db.query(`select count(*) total from ${fu.detalle} i where ${where}`, args) : Promise.resolve(null),
+  ]);
+  const registros = filas.rows.map((x) => {
+    const cantidad = n(x.cantidad);
+    return {
+      periodo: String(x.periodo),
+      aduana: nombreAduana(x.aduana, x.aduana_nombre),
+      ncm: x.ncm as string,
+      descripcion: x.descripcion as string | null,
+      paisDestino: nombrePais(x.pais_origen, x.pais_nombre),
+      via: nombreVia(x.via),
+      unidad: nombreUnidad(x.unidad),
+      cantidad,
+      kg: x.kg === null ? null : n(x.kg),
+      fob: n(x.fob_usd),
+      precio: cantidad > 0 ? n(x.fob_usd) / cantidad : null,
+      declaraciones: n(x.items),
     };
   });
   return { filtros: f, total: cuenta ? n(cuenta.rows[0].total) : registros.length, registros };

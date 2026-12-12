@@ -20,7 +20,9 @@ type Opciones = {
   descripciones: boolean;
 };
 
+type Flujo = "impo" | "expo";
 type Filtros = {
+  flujo?: Flujo;      // sin valor = importaciones
   palabra: string;
   ncm: string[];
   imp: Opcion[];      // codigo = id del importador
@@ -32,7 +34,7 @@ type Filtros = {
 };
 type Campo = "ncm" | "imp" | "pais" | "via" | "aduana";
 
-type Fila = { codigo: string; nombre: string; fob: number; items: number; importadores?: number; kg: number | null; usdKg: number | null };
+type Fila = { codigo: string; nombre: string; fob: number; items: number; importadores?: number; kg: number | null; usdKg: number | null; sinDetalle?: boolean };
 type FilaPartida = Fila & { descripcion: string | null; unidad: string | null; cantidad: number | null; precio: number | null };
 type FilaImportador = Fila & { id: number; cuit: string | null; partidas: number; desde: number; hasta: number };
 type Resultado = {
@@ -44,6 +46,7 @@ type Resultado = {
   importadores: FilaImportador[];
   vias: Fila[];
   aduanas: Fila[];
+  mesesSoloTotales: number[];
 };
 
 type Registro = {
@@ -54,11 +57,16 @@ type Registro = {
   impuestosDetalle: { codigo: string; nombre: string; grupo: string; monto: number }[];
 };
 type Registros = { total: number; pagina: number; porPagina: number; maxDescarga: number; registros: Registro[] };
+type RegistroExpo = {
+  periodo: string; aduana: string; ncm: string; descripcion: string | null; paisDestino: string; via: string;
+  unidad: string; cantidad: number; kg: number | null; fob: number; precio: number | null; declaraciones: number;
+};
 
 type Pestana = "resumen" | "partidas" | "importadores" | "paises" | "vias" | "aduanas" | "registros";
 type Guardada = { nombre: string; filtros: Filtros };
 
-const GUARDADAS = "radar-comex-busquedas";
+const GUARDADAS_IMPO = "radar-comex-busquedas";
+const GUARDADAS_EXPO = "radar-comex-busquedas-expo";
 const MIS_PRODUCTOS = "radar-comex-mis-productos";
 const MIS_IMPORTADORES = "radar-comex-mis-importadores";
 
@@ -84,6 +92,7 @@ function mesLargo(p: number) {
 
 function query(f: Filtros) {
   const sp = new URLSearchParams();
+  if (f.flujo === "expo") sp.set("flujo", "expo");
   sp.set("desde", String(f.desde));
   sp.set("hasta", String(f.hasta));
   if (f.palabra.trim()) sp.set("palabra", f.palabra.trim());
@@ -111,14 +120,18 @@ function sumar(f0: Filtros, campo: Campo, valores: Opcion[]): Filtros {
 const inputCls = "w-full rounded-md bg-(--surface) border border-(--border) px-3 py-2 text-sm text-(--fg) placeholder:text-(--fg-faint) focus:border-(--radar-dim) transition-colors";
 const botonSec = "rounded-md border border-(--border) px-3 py-2 text-sm text-(--fg-muted) hover:text-(--fg) hover:border-(--radar-dim) transition-colors";
 
-const ETIQUETAS: Record<Campo | "palabra", string> = {
-  palabra: "Descripción", ncm: "Partida", imp: "Importador", pais: "País de origen", via: "Vía", aduana: "Aduana",
-};
+const etiquetas = (expo: boolean): Record<Campo | "palabra", string> => ({
+  palabra: "Descripción", ncm: "Partida", imp: "Importador", pais: expo ? "País de destino" : "País de origen", via: "Vía", aduana: "Aduana",
+});
 
-export function BusquedaComex({ onImportador, onProducto }: { onImportador: (id: number) => void; onProducto: (ncm: string) => void }) {
+export function BusquedaComex({ flujo = "impo", onImportador, onProducto }: { flujo?: Flujo; onImportador: (id: number) => void; onProducto: (ncm: string) => void }) {
+  const expo = flujo === "expo";
+  const ETIQUETAS = etiquetas(expo);
+  const GUARDADAS = expo ? GUARDADAS_EXPO : GUARDADAS_IMPO;
+  const vacio = (desde: number, hasta: number): Filtros => ({ ...(expo ? { flujo: "expo" as const } : {}), palabra: "", ncm: [], imp: [], pais: [], via: [], aduana: [], desde, hasta });
   const [op, setOp] = useState<Opciones | null>(null);
   const [errorOp, setErrorOp] = useState<string | null>(null);
-  const [f, setF] = useState<Filtros>({ palabra: "", ncm: [], imp: [], pais: [], via: [], aduana: [], desde: 0, hasta: 0 });
+  const [f, setF] = useState<Filtros>(() => vacio(0, 0));
   const [palabraTexto, setPalabraTexto] = useState("");
   const [ncmTexto, setNcmTexto] = useState("");
   const [impTexto, setImpTexto] = useState("");
@@ -137,7 +150,7 @@ export function BusquedaComex({ onImportador, onProducto }: { onImportador: (id:
   const [aviso, setAviso] = useState<string | null>(null);
 
   useEffect(() => {
-    fetch("/api/comex/opciones").then(async (r) => {
+    fetch(`/api/comex/opciones${expo ? "?flujo=expo" : ""}`).then(async (r) => {
       const body = await r.json().catch(() => ({ error: `Error del servidor (${r.status}).` }));
       if (!r.ok) { setErrorOp(body.error || "No se pudo cargar la búsqueda."); return; }
       setOp(body);
@@ -147,7 +160,7 @@ export function BusquedaComex({ onImportador, onProducto }: { onImportador: (id:
     setGuardadas(leer(GUARDADAS, []));
     setMisProductos(leer(MIS_PRODUCTOS, []));
     setMisImportadores(leer(MIS_IMPORTADORES, []));
-  }, []);
+  }, [expo, GUARDADAS]);
 
   useEffect(() => {
     if (!aviso) return;
@@ -228,7 +241,7 @@ export function BusquedaComex({ onImportador, onProducto }: { onImportador: (id:
 
   function restablecer() {
     const ultimo = op?.meses.ultimo ?? 0;
-    setF({ palabra: "", ncm: [], imp: [], pais: [], via: [], aduana: [], desde: ultimo, hasta: ultimo });
+    setF(vacio(ultimo, ultimo));
     setPalabraTexto(""); setNcmTexto(""); setImpTexto(""); setImpElegido(null); setSeleccion(new Set());
     setRes(null); setBuscado(null); setEstado("inicio"); setPestana("resumen");
   }
@@ -295,7 +308,7 @@ export function BusquedaComex({ onImportador, onProducto }: { onImportador: (id:
     <div className="space-y-4">
       <Card>
         <form onSubmit={(e) => { e.preventDefault(); buscar(agregarAFiltros()); }} className="space-y-3">
-          <Fila2 etiqueta="País de origen">
+          <Fila2 etiqueta={ETIQUETAS.pais}>
             <select
               value=""
               onChange={(e) => { const o = op.paises.find((x) => x.codigo === e.target.value); if (o) setF(sumar(f, "pais", [o])); }}
@@ -331,7 +344,7 @@ export function BusquedaComex({ onImportador, onProducto }: { onImportador: (id:
             />
           </Fila2>
 
-          <Fila2 etiqueta="Importador" boton={
+          {!expo && <Fila2 etiqueta="Importador" boton={
             <button type="button" onClick={() => setPanel(panel === "importadores" ? null : "importadores")} className={botonSec + " w-full"}>Mis importadores{misImportadores.length ? ` (${misImportadores.length})` : ""}</button>
           }>
             <div className="relative">
@@ -358,7 +371,7 @@ export function BusquedaComex({ onImportador, onProducto }: { onImportador: (id:
                 </ul>
               )}
             </div>
-          </Fila2>
+          </Fila2>}
 
           {panel && (
             <MiLista
@@ -396,7 +409,7 @@ export function BusquedaComex({ onImportador, onProducto }: { onImportador: (id:
 
           <p className="text-xs text-(--radar) pt-1">
             Información disponible desde {mesLargo(primero)} hasta {mesLargo(ultimo)}.
-            {op.meses.primeroDetalle ? <span className="text-(--fg-faint)"> Detalle por importador desde {mesLargo(op.meses.primeroDetalle)}.</span> : null}
+            {!expo && op.meses.primeroDetalle ? <span className="text-(--fg-faint)"> Detalle por importador desde {mesLargo(op.meses.primeroDetalle)}.</span> : null}
           </p>
 
           <div className="flex flex-wrap items-center gap-3">
@@ -435,7 +448,7 @@ export function BusquedaComex({ onImportador, onProducto }: { onImportador: (id:
 
       {estado === "inicio" && (
         <p className="text-sm text-(--fg-muted) py-6 text-center">
-          Sumá uno o más criterios con &quot;Agregar a filtros&quot;, elegí el mes y el año, y tocá Buscar. Sin filtros, la búsqueda muestra todas las importaciones del período.
+          Sumá uno o más criterios con &quot;Agregar a filtros&quot;, elegí el mes y el año, y tocá Buscar. Sin filtros, la búsqueda muestra todas las {expo ? "exportaciones" : "importaciones"} del período.
         </p>
       )}
       {estado === "cargando" && <p className="text-sm text-(--fg-muted) py-10 text-center">Buscando…</p>}
@@ -537,12 +550,17 @@ function ResultadoVista({ res, filtros, pestana, setPestana, onAplicar, onMis, o
   onGuardar: () => void; onImportador: (id: number) => void; onProducto: (ncm: string) => void;
 }) {
   const t = res.totales;
+  const expo = filtros.flujo === "expo";
   const periodo = filtros.desde === filtros.hasta ? mesLargo(filtros.desde) : `${mesLargo(filtros.desde)} a ${mesLargo(filtros.hasta)}`;
   if (t.fob === 0) {
-    return <p className="text-sm text-(--fg-muted) py-6">No hay importaciones con esos filtros en {periodo}. Probá con más meses o menos filtros.</p>;
+    return <p className="text-sm text-(--fg-muted) py-6">No hay {expo ? "exportaciones" : "importaciones"} con esos filtros en {periodo}. Probá con más meses o menos filtros.</p>;
   }
   const qs = query(filtros);
-  const titulo = PESTANAS.find((p) => p.valor === pestana)!.label;
+  const pestanas = expo
+    ? PESTANAS.filter((p) => p.valor !== "importadores").map((p) => (p.valor === "paises" ? { ...p, label: "Países de destino" } : p))
+    : PESTANAS;
+  const titulo = pestanas.find((p) => p.valor === pestana)?.label ?? "Resumen";
+  const registrosTxt = expo ? "Declaraciones" : "Registros";
   const excel = `/api/comex/excel?tipo=${pestana === "partidas" ? "partidas" : pestana === "registros" ? "detalle" : pestana}&${qs}`;
 
   const opcionPartida = (x: FilaPartida): Opcion => ({ codigo: x.codigo, nombre: `${x.codigo} ${x.descripcion ?? ""}`.trim() });
@@ -557,7 +575,7 @@ function ResultadoVista({ res, filtros, pestana, setPestana, onAplicar, onMis, o
       etiquetaTorta={(x) => x.codigo}
       nombre={(x) => (
         <div>
-          <button onClick={() => onProducto(x.codigo)} className="text-(--radar) hover:underline font-mono text-xs">{x.codigo}</button>
+          <button onClick={() => (expo ? onAplicar("ncm", [opcionPartida(x)]) : onProducto(x.codigo))} className="text-(--radar) hover:underline font-mono text-xs">{x.codigo}</button>
           <DescNcm texto={x.descripcion} className="text-xs text-(--fg-muted)" />
         </div>
       )}
@@ -566,6 +584,7 @@ function ResultadoVista({ res, filtros, pestana, setPestana, onAplicar, onMis, o
       onVerRegistros={verRegistros("ncm")}
       onMis={(filas) => onMis("productos", filas)} mis="Agregar a Mis productos"
       cantidad={(x) => x.cantidad ? { cantidad: x.cantidad, unidad: x.unidad ?? "", precio: x.precio } : null}
+      registros={registrosTxt}
     />
   );
   const tablaImportadores = (compacta: boolean) => (
@@ -583,11 +602,12 @@ function ResultadoVista({ res, filtros, pestana, setPestana, onAplicar, onMis, o
       onAplicar={(filas) => onAplicar("imp", filas)}
       onVerRegistros={verRegistros("imp")}
       onMis={(filas) => onMis("importadores", filas)} mis="Agregar a Mis importadores"
+      registros={registrosTxt}
     />
   );
   const tablaSimple = (p: "paises" | "vias" | "aduanas", compacta: boolean) => (
     <TablaV
-      titulo={p === "paises" ? "Países de origen" : p === "vias" ? "Vías de transporte" : "Aduanas"}
+      titulo={p === "paises" ? (expo ? "Países de destino" : "Países de origen") : p === "vias" ? "Vías de transporte" : "Aduanas"}
       filas={p === "paises" ? res.paises : p === "vias" ? res.vias : res.aduanas} totales={t} compacta={compacta}
       texto={(x) => x.nombre}
       etiquetaTorta={(x) => x.nombre}
@@ -595,6 +615,7 @@ function ResultadoVista({ res, filtros, pestana, setPestana, onAplicar, onMis, o
       aOpcion={opcion}
       onAplicar={(filas) => onAplicar(CAMPO[p], filas)}
       onVerRegistros={verRegistros(CAMPO[p])}
+      registros={registrosTxt}
     />
   );
 
@@ -602,7 +623,7 @@ function ResultadoVista({ res, filtros, pestana, setPestana, onAplicar, onMis, o
     <>
       <div className="flex flex-wrap items-center justify-between gap-2">
         <p className="text-sm text-(--fg-muted) italic">
-          Se encontraron {numero(t.items)} registros · {usd(t.fob)} FOB · {numero(t.importadores)} importadores · {periodo}
+          Se encontraron {numero(t.items)} {expo ? "declaraciones" : "registros"} · {usd(t.fob)} FOB{expo ? "" : ` · ${numero(t.importadores)} importadores`} · {periodo}
           {res.posicionesPorPalabra ? ` · la descripción coincide con ${res.posicionesPorPalabra} posiciones` : ""}
         </p>
         <button onClick={onGuardar} className="flex items-center gap-1 text-xs text-(--radar) hover:underline">
@@ -612,7 +633,7 @@ function ResultadoVista({ res, filtros, pestana, setPestana, onAplicar, onMis, o
 
       <div className="rounded-xl border border-(--border) bg-(--surface)">
         <div className="flex flex-wrap gap-1 border-b border-(--border) px-2 pt-2">
-          {PESTANAS.map((p) => (
+          {pestanas.map((p) => (
             <button
               key={p.valor}
               onClick={() => setPestana(p.valor)}
@@ -635,15 +656,17 @@ function ResultadoVista({ res, filtros, pestana, setPestana, onAplicar, onMis, o
               <div className="grid lg:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)] gap-x-8 gap-y-10 items-start">
                 {tablaPartidas(true)}
                 {tablaSimple("paises", true)}
-                {tablaImportadores(true)}
+                {expo ? tablaSimple("aduanas", true) : tablaImportadores(true)}
                 {tablaSimple("vias", true)}
               </div>
             </>
           )}
           {pestana === "partidas" && tablaPartidas(false)}
-          {pestana === "importadores" && tablaImportadores(false)}
+          {pestana === "importadores" && !expo && tablaImportadores(false)}
           {(pestana === "paises" || pestana === "vias" || pestana === "aduanas") && tablaSimple(pestana, false)}
-          {pestana === "registros" && <RegistrosVista key={qs} filtros={filtros} />}
+          {pestana === "registros" && (expo
+            ? <RegistrosExpo key={qs} filtros={filtros} />
+            : <RegistrosVista key={qs} filtros={filtros} mesesSoloTotales={res.mesesSoloTotales} />)}
         </div>
       </div>
 
@@ -659,12 +682,13 @@ const singular = (u: string) => SINGULAR[u] ?? u;
 
 type Orden = "fob" | "items" | "kg" | "usdKg" | "nombre";
 
-function TablaV<T extends Fila>({ titulo, filas, totales, compacta, nombre, texto, etiquetaTorta, aOpcion, onAplicar, onVerRegistros, onMis, mis, cantidad }: {
+function TablaV<T extends Fila>({ titulo, filas, totales, compacta, nombre, texto, etiquetaTorta, aOpcion, onAplicar, onVerRegistros, onMis, mis, cantidad, registros = "Registros" }: {
   titulo: string; filas: T[]; totales: Resultado["totales"]; compacta: boolean;
   nombre: (x: T) => React.ReactNode; texto: (x: T) => string; etiquetaTorta: (x: T) => string;
   aOpcion: (x: T) => Opcion; onAplicar: (filas: Opcion[]) => void; onVerRegistros: (o: Opcion) => void;
   onMis?: (filas: Opcion[]) => void; mis?: string;
   cantidad?: (x: T) => { cantidad: number; unidad: string; precio: number | null } | null;
+  registros?: string;
 }) {
   const porPagina = compacta ? 5 : 10;
   const [orden, setOrden] = useState<{ col: Orden; desc: boolean }>({ col: "fob", desc: true });
@@ -674,7 +698,8 @@ function TablaV<T extends Fila>({ titulo, filas, totales, compacta, nombre, text
 
   const visibles = useMemo(() => {
     const q = buscar.trim().toLowerCase();
-    const lista = q ? filas.filter((x) => texto(x).toLowerCase().includes(q)) : [...filas];
+    // El renglón "sin detalle" va siempre al final.
+    const lista = (q ? filas.filter((x) => texto(x).toLowerCase().includes(q)) : filas).filter((x) => !x.sinDetalle);
     const v = (x: T) => orden.col === "nombre" ? texto(x) : (x[orden.col] ?? -1);
     lista.sort((a, b) => {
       const va = v(a), vb = v(b);
@@ -683,12 +708,15 @@ function TablaV<T extends Fila>({ titulo, filas, totales, compacta, nombre, text
     });
     return lista;
   }, [filas, buscar, orden, texto]);
+  // Fijo al pie de cada página, para que el % de las demás filas se lea contra el total.
+  const fijas = buscar.trim() ? [] : filas.filter((x) => x.sinDetalle);
 
   const paginas = Math.max(1, Math.ceil(visibles.length / porPagina));
   const pag = Math.min(pagina, paginas);
-  const mostradas = visibles.slice((pag - 1) * porPagina, pag * porPagina);
+  const mostradas = [...visibles.slice((pag - 1) * porPagina, pag * porPagina), ...fijas];
   const elegidas = filas.filter((x) => marcadas.has(x.codigo)).map(aOpcion);
-  const todasMarcadas = mostradas.length > 0 && mostradas.every((x) => marcadas.has(x.codigo));
+  const marcables = mostradas.filter((x) => !x.sinDetalle);
+  const todasMarcadas = marcables.length > 0 && marcables.every((x) => marcadas.has(x.codigo));
 
   const ordenar = (col: Orden) => { setOrden((o) => ({ col, desc: o.col === col ? !o.desc : col !== "nombre" })); setPagina(1); };
   const flecha = (col: Orden) => orden.col !== col ? <ArrowDownUp size={11} className="opacity-60" /> : orden.desc ? <ArrowDown size={11} /> : <ArrowUp size={11} />;
@@ -709,7 +737,7 @@ function TablaV<T extends Fila>({ titulo, filas, totales, compacta, nombre, text
                   className="mt-1 w-full min-w-24 max-w-72 rounded bg-white/95 px-2 py-0.5 text-xs font-normal text-slate-800 placeholder:text-slate-400"
                 />
               </th>
-              <th className={th + " text-right"}><button onClick={() => ordenar("items")} className="ml-auto flex items-center gap-1 uppercase">Registros {flecha("items")}</button></th>
+              <th className={th + " text-right"}><button onClick={() => ordenar("items")} className="ml-auto flex items-center gap-1 uppercase">{registros} {flecha("items")}</button></th>
               <th className={th + " text-right"}><button onClick={() => ordenar("fob")} className="ml-auto flex items-center gap-1 uppercase">Total US$ FOB {flecha("fob")}</button></th>
               <th className={th + " text-right"}>%</th>
               {!compacta && <th className={th + " text-right"}><button onClick={() => ordenar("kg")} className="ml-auto flex items-center gap-1 uppercase" title="Solo ítems declarados en kilos o toneladas">{cantidad ? "Total kg / cant." : "Total kg"} {flecha("kg")}</button></th>}
@@ -718,7 +746,7 @@ function TablaV<T extends Fila>({ titulo, filas, totales, compacta, nombre, text
                 <input
                   type="checkbox"
                   checked={todasMarcadas}
-                  onChange={(e) => { const s = new Set(marcadas); for (const x of mostradas) { if (e.target.checked) s.add(x.codigo); else s.delete(x.codigo); } setMarcadas(s); }}
+                  onChange={(e) => { const s = new Set(marcadas); for (const x of marcables) { if (e.target.checked) s.add(x.codigo); else s.delete(x.codigo); } setMarcadas(s); }}
                   aria-label="Marcar todas las filas de la página"
                 />
               </th>
@@ -726,10 +754,16 @@ function TablaV<T extends Fila>({ titulo, filas, totales, compacta, nombre, text
           </thead>
           <tbody>
             {mostradas.map((x) => (
-              <tr key={x.codigo} className="border-b border-(--border-soft) align-top">
-                <td className={`px-2 py-2 ${compacta ? "" : "min-w-64"}`}>{nombre(x)}</td>
+              <tr key={x.sinDetalle ? "sin-detalle" : `c-${x.codigo}`} className="border-b border-(--border-soft) align-top">
+                <td className={`px-2 py-2 ${compacta ? "" : "min-w-64"}`}>
+                  {x.sinDetalle
+                    ? <span className="italic text-(--fg-muted)" title="ARCA publica el total del producto pero no lo abre en este cuadro cuando hay pocas declaraciones">{x.nombre}</span>
+                    : nombre(x)}
+                </td>
                 <td className="px-2 py-2 text-right">
-                  <button onClick={() => onVerRegistros(aOpcion(x))} title="Ver el detalle de estos registros" className="underline text-(--fg) hover:text-(--radar)">{numero(x.items)}</button>
+                  {x.sinDetalle
+                    ? <span className="text-(--fg-muted)">{x.items ? numero(x.items) : "—"}</span>
+                    : <button onClick={() => onVerRegistros(aOpcion(x))} title="Ver el detalle" className="underline text-(--fg) hover:text-(--radar)">{numero(x.items)}</button>}
                 </td>
                 <td className="px-2 py-2 text-right whitespace-nowrap">{numero(x.fob)}</td>
                 <td className="px-2 py-2 text-right whitespace-nowrap">{totales.fob > 0 ? `${numero((x.fob / totales.fob) * 100, 2)}%` : "—"}</td>
@@ -747,12 +781,12 @@ function TablaV<T extends Fila>({ titulo, filas, totales, compacta, nombre, text
                   );
                 })()}
                 <td className="px-2 py-2 text-center">
-                  <input
+                  {!x.sinDetalle && <input
                     type="checkbox"
                     checked={marcadas.has(x.codigo)}
                     onChange={(e) => { const s = new Set(marcadas); if (e.target.checked) s.add(x.codigo); else s.delete(x.codigo); setMarcadas(s); }}
                     aria-label="Marcar fila"
-                  />
+                  />}
                 </td>
               </tr>
             ))}
@@ -868,7 +902,7 @@ function agrupar(detalle: Concepto[]) {
   return grupos;
 }
 
-function RegistrosVista({ filtros }: { filtros: Filtros }) {
+function RegistrosVista({ filtros, mesesSoloTotales }: { filtros: Filtros; mesesSoloTotales: number[] }) {
   const [pagina, setPagina] = useState(1);
   const [data, setData] = useState<Registros | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -890,12 +924,18 @@ function RegistrosVista({ filtros }: { filtros: Filtros }) {
     return () => { vivo = false; };
   }, [qs, pagina]);
 
-  if (error) return <p className="text-sm text-(--fg-muted) py-6">{error}</p>;
+  const aviso = mesesSoloTotales.length > 0 && (
+    <p className="text-xs text-(--fg-muted) mb-2">
+      {mesesSoloTotales.length === 1 ? `En ${mesLargo(mesesSoloTotales[0])}` : `En ${mesesSoloTotales.length} meses del período${mesesSoloTotales.length <= 4 ? ` (${mesesSoloTotales.map(mesLargo).join(", ")})` : ""}`} ARCA publicó solo totales, sin despachos ni importadores: están sumados en las otras pestañas.
+    </p>
+  );
+  if (error) return <div className="py-6">{aviso}<p className="text-sm text-(--fg-muted)">{error}</p></div>;
   if (!data) return <p className="text-sm text-(--fg-muted) py-6 text-center">Cargando registros…</p>;
   const paginas = Math.min(Math.ceil(data.total / data.porPagina), 500);
   const th = "px-2 py-2 font-semibold uppercase text-center";
   return (
     <div>
+      {aviso}
       <p className="text-xs text-(--fg-muted) mb-2">
         {numero(data.total)} registros{cargando ? " · actualizando…" : ""}
         {data.total > data.maxDescarga ? ` · el Excel trae los primeros ${numero(data.maxDescarga)}` : ""}
@@ -968,6 +1008,85 @@ function RegistrosVista({ filtros }: { filtros: Filtros }) {
                 </tr>
               )}
               </Fragment>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      <div className="mt-2">
+        <Paginado pagina={pagina} paginas={paginas} onPagina={setPagina} />
+      </div>
+    </div>
+  );
+}
+
+// Detalle de exportaciones: ARCA no publica despachos ni exportador; cada renglón es un mes,
+// producto, país de destino, vía y aduana, con la cantidad de declaraciones.
+function RegistrosExpo({ filtros }: { filtros: Filtros }) {
+  const [pagina, setPagina] = useState(1);
+  const [data, setData] = useState<{ total: number; pagina: number; porPagina: number; maxDescarga: number; registros: RegistroExpo[] } | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [cargando, setCargando] = useState(false);
+  const qs = query(filtros);
+
+  useEffect(() => {
+    let vivo = true;
+    setCargando(true);
+    setError(null);
+    fetch(`/api/comex/registros?${qs}&pagina=${pagina}`).then(async (r) => {
+      const body = await r.json().catch(() => ({ error: `Error del servidor (${r.status}).` }));
+      if (!vivo) return;
+      if (!r.ok) setError(body.error || "No se pudo traer el detalle.");
+      else setData(body);
+    }).catch(() => vivo && setError("No se pudo traer el detalle.")).finally(() => vivo && setCargando(false));
+    return () => { vivo = false; };
+  }, [qs, pagina]);
+
+  if (error) return <p className="text-sm text-(--fg-muted) py-6">{error}</p>;
+  if (!data) return <p className="text-sm text-(--fg-muted) py-6 text-center">Cargando registros…</p>;
+  const paginas = Math.min(Math.ceil(data.total / data.porPagina), 500);
+  const th = "px-2 py-2 font-semibold uppercase text-center";
+  return (
+    <div>
+      <p className="text-xs text-(--fg-muted) mb-2">
+        {numero(data.total)} registros{cargando ? " · actualizando…" : ""}
+        {data.total > data.maxDescarga ? ` · el Excel trae los primeros ${numero(data.maxDescarga)}` : ""}
+      </p>
+      <div className="overflow-x-auto rounded-md border border-(--border)">
+        <table className="w-full text-xs">
+          <thead>
+            <tr className="bg-(--radar) text-white">
+              <th className={th}>N.º</th>
+              <th className={th}>Mes</th>
+              <th className={th}>Partida aduanera</th>
+              <th className={th}>País destino</th>
+              <th className={th}>Kg neto</th>
+              <th className={th}>Cantidad</th>
+              <th className={th}>Unid.</th>
+              <th className={th}>US$ FOB unit.</th>
+              <th className={th}>US$ FOB</th>
+              <th className={th}>Vía</th>
+              <th className={th}>Aduana</th>
+              <th className={th}>Declara&shy;ciones</th>
+              <th className={th + " text-left"}>Descripción de la posición</th>
+            </tr>
+          </thead>
+          <tbody>
+            {data.registros.map((r, i) => (
+              <tr key={i} className="border-b border-(--border-soft) align-top">
+                <td className="px-2 py-1.5 text-right text-(--fg-faint)">{(data.pagina - 1) * data.porPagina + i + 1}</td>
+                <td className="px-2 py-1.5 text-center whitespace-nowrap">{periodoLabel(r.periodo)}</td>
+                <td className="px-2 py-1.5 text-center font-mono whitespace-nowrap">{r.ncm}</td>
+                <td className="px-2 py-1.5 text-center">{r.paisDestino}</td>
+                <td className="px-2 py-1.5 text-right whitespace-nowrap">{r.kg !== null ? numero(r.kg) : "—"}</td>
+                <td className="px-2 py-1.5 text-right whitespace-nowrap">{numero(r.cantidad, 2)}</td>
+                <td className="px-2 py-1.5 text-center">{r.unidad}</td>
+                <td className="px-2 py-1.5 text-right whitespace-nowrap">{r.precio !== null ? numero(r.precio, 2) : "—"}</td>
+                <td className="px-2 py-1.5 text-right whitespace-nowrap">{numero(r.fob, 2)}</td>
+                <td className="px-2 py-1.5 text-center">{r.via}</td>
+                <td className="px-2 py-1.5 text-center whitespace-nowrap">{r.aduana}</td>
+                <td className="px-2 py-1.5 text-right">{numero(r.declaraciones)}</td>
+                <td className="px-2 py-1.5 min-w-96"><DescNcm texto={r.descripcion} className="text-(--fg-muted)" /></td>
+              </tr>
             ))}
           </tbody>
         </table>

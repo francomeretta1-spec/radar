@@ -54,6 +54,7 @@ function restar(p: number, k: number) {
 }
 
 export function ComexExplorer() {
+  const [seccion, setSeccion] = useState<"impo" | "expo">("impo");
   const [modo, setModo] = useState<Modo>("busqueda");
   const [meses, setMeses] = useState<{ primero: number; ultimo: number } | null>(null);
   const [periodo, setPeriodo] = useState<{ desde: number; hasta: number } | null>(null);
@@ -161,10 +162,27 @@ export function ComexExplorer() {
       <div className="mb-6">
         <h1 className="font-display text-2xl font-semibold text-(--radar) mb-1">Comercio exterior</h1>
         <p className="text-sm text-(--fg-muted)">
-          Importaciones declaradas en la Aduana desde 2017, según los datos de ARCA.
+          Importaciones y exportaciones declaradas en la Aduana desde 2017, según los datos de ARCA.
         </p>
       </div>
 
+      <div className="flex gap-6 border-b border-(--border) mb-4">
+        {([["impo", "Importaciones"], ["expo", "Exportaciones"]] as const).map(([v, label]) => (
+          <button
+            key={v}
+            onClick={() => setSeccion(v)}
+            className={`-mb-px pb-2 text-base font-medium border-b-2 transition-colors ${seccion === v ? "border-(--radar) text-(--radar)" : "border-transparent text-(--fg-muted) hover:text-(--fg)"}`}
+          >
+            {label}
+          </button>
+        ))}
+      </div>
+
+      <div className={seccion === "expo" ? "" : "hidden"}>
+        <BusquedaComex flujo="expo" onImportador={() => {}} onProducto={() => {}} />
+      </div>
+
+      <div className={seccion === "impo" ? "" : "hidden"}>
       <div className="flex gap-1 mb-3">
         {(["busqueda", "importador", "producto"] as Modo[]).map((m) => (
           <button
@@ -242,6 +260,7 @@ export function ComexExplorer() {
       </div>
         </>
       )}
+      </div>
     </div>
   );
 }

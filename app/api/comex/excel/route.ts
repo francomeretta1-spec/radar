@@ -4,7 +4,7 @@ import ExcelJS from "exceljs";
 import { comexContexto } from "@/lib/comex/auth";
 import { errorComex } from "@/lib/comex/db";
 import { ErrorBusqueda, ejecutarBusqueda, type ResultadoBusqueda } from "@/lib/comex/buscar";
-import { MAX_DESCARGA, consultarRegistros } from "@/lib/comex/registros";
+import { MAX_DESCARGA, consultarExpo, consultarRegistros } from "@/lib/comex/registros";
 import type { Filtros } from "@/lib/comex/filtros";
 
 export const runtime = "nodejs";
@@ -24,14 +24,14 @@ function descripcionFiltros(f: Filtros, nombres: { imp: Map<number, string>; pai
   if (f.palabra) partes.push(`[Descripción] ${f.palabra.toUpperCase()}`);
   if (f.ncm.length) partes.push(`[Partida] ${f.ncm.join(", ")}`);
   if (f.imp.length) partes.push(`[Importador] ${f.imp.map((i) => legible(nombres.imp.get(i) ?? String(i))).join(", ")}`);
-  if (f.pais.length) partes.push(`[País Origen] ${f.pais.map((c) => (nombres.pais.get(c) ?? c).toUpperCase()).join(", ")}`);
+  if (f.pais.length) partes.push(`[${f.flujo === "expo" ? "País Destino" : "País Origen"}] ${f.pais.map((c) => (nombres.pais.get(c) ?? c).toUpperCase()).join(", ")}`);
   if (f.via.length) partes.push(`[Vía] ${f.via.map((c) => (nombres.via.get(c) ?? c).toUpperCase()).join(", ")}`);
   if (f.aduana.length) partes.push(`[Aduana] ${f.aduana.map((c) => nombres.aduana.get(c) ?? c).join(", ")}`);
   return partes.length ? partes.join(" ") : "[TODOS]";
 }
 
 function encabezado(ws: ExcelJS.Worksheet, filtro: string, f: Filtros, registros?: number) {
-  ws.getCell("A1").value = "ARGENTINA - IMPORTACIONES";
+  ws.getCell("A1").value = f.flujo === "expo" ? "ARGENTINA - EXPORTACIONES" : "ARGENTINA - IMPORTACIONES";
   ws.getCell("A1").font = { bold: true, size: 13 };
   ws.getCell("A2").value = filtro;
   ws.getCell("A3").value = `Período: DE ${mesTexto(f.desde)} A ${mesTexto(f.hasta)}`;
@@ -59,7 +59,7 @@ function hojaResumen(wb: ExcelJS.Workbook, nombreHoja: string, filtro: string, f
   const ws = wb.addWorksheet(nombreHoja);
   encabezado(ws, filtro, f);
   const k = extras.length;
-  filaTitulos(ws, [titulo, ...extras, "Total registros", "Total US$ FOB", "%", "Total kg", "US$ / kg", ...(conCantidad ? ["Cantidad (unidad declarada)", "Unidad", "US$ / unidad"] : [])],
+  filaTitulos(ws, [titulo, ...extras, f.flujo === "expo" ? "Total declaraciones" : "Total registros", "Total US$ FOB", "%", "Total kg", "US$ / kg", ...(conCantidad ? ["Cantidad (unidad declarada)", "Unidad", "US$ / unidad"] : [])],
     [60, ...extras.map(() => 16), 14, 18, 10, 16, 12, ...(conCantidad ? [16, 12, 14] : [])]);
   const col = (i: number) => String.fromCharCode(65 + i); // A, B, ...
   const cReg = col(1 + k), cFob = col(2 + k), cPct = col(3 + k), cKg = col(4 + k), cUsdKg = col(5 + k);
@@ -106,13 +106,14 @@ function hojas(wb: ExcelJS.Workbook, tipo: Tipo, r: ResultadoBusqueda, filtro: s
       cantidad: x.cantidad, unidad: x.unidad, precio: x.precio,
     })), true);
   }
-  if (tipo === "resumen" || tipo === "importadores") {
+  if ((tipo === "resumen" || tipo === "importadores") && f.flujo !== "expo") {
     hojaResumen(wb, "Importadores", filtro, f, "Importador", ["CUIT"], r.importadores.map((x) => ({
       nombre: legible(x.nombre), extra: [x.cuit], registros: x.items, fob: x.fob, kg: x.kg,
     })));
   }
   if (tipo === "resumen" || tipo === "paises") {
-    hojaResumen(wb, "Países Origen", filtro, f, "País Origen", [], r.paises.map((x) => ({ nombre: x.nombre.toUpperCase(), registros: x.items, fob: x.fob, kg: x.kg })));
+    const pais = f.flujo === "expo" ? "País Destino" : "País Origen";
+    hojaResumen(wb, pais === "País Destino" ? "Países Destino" : "Países Origen", filtro, f, pais, [], r.paises.map((x) => ({ nombre: x.nombre.toUpperCase(), registros: x.items, fob: x.fob, kg: x.kg })));
   }
   if (tipo === "resumen" || tipo === "vias") {
     hojaResumen(wb, "Vías Transporte", filtro, f, "Vía Transporte", [], r.vias.map((x) => ({ nombre: x.nombre.toUpperCase(), registros: x.items, fob: x.fob, kg: x.kg })));
@@ -150,7 +151,22 @@ export async function GET(request: NextRequest) {
       };
     };
 
-    if (tipo === "detalle") {
+    if (tipo === "detalle" && sp.get("flujo") === "expo") {
+      const r = await consultarExpo(db, sp, { limite: MAX_DESCARGA, offset: 0, contar: false });
+      f = r.filtros;
+      const ws = wb.addWorksheet("Detalle");
+      encabezado(ws, descripcionFiltros(f, await nombresDe(f)), f, r.registros.length);
+      const titulos = ["Partida Aduanera", "Descripción de la Partida Aduanera", "Mes", "Aduana", "País de Destino", "Vía", "Kg (neto)", "Qty", "Und", "U$ FOB Tot", "U$ FOB Und", "Declaraciones"];
+      filaTitulos(ws, titulos, [14, 50, 10, 22, 18, 12, 14, 12, 10, 14, 12, 12]);
+      r.registros.forEach((x, i) => {
+        ws.getRow(7 + i).values = [x.ncm, x.descripcion, `${x.periodo.slice(4)}/${x.periodo.slice(0, 4)}`, x.aduana, x.paisDestino.toUpperCase(), x.via.toUpperCase(),
+          x.kg, x.cantidad, x.unidad, x.fob, x.precio, x.declaraciones];
+      });
+      for (const c of [7, 8, 10]) ws.getColumn(c).numFmt = "#,##0.00";
+      ws.getColumn(11).numFmt = "#,##0.000";
+      ws.getColumn(12).numFmt = "#,##0";
+      ws.autoFilter = { from: { row: 6, column: 1 }, to: { row: 6, column: titulos.length } };
+    } else if (tipo === "detalle") {
       const r = await consultarRegistros(db, sp, { limite: MAX_DESCARGA, offset: 0, contar: false });
       f = r.filtros;
       const ws = wb.addWorksheet("Detalle");
@@ -192,7 +208,7 @@ export async function GET(request: NextRequest) {
     }
 
     const buffer = await wb.xlsx.writeBuffer();
-    const nombre = `RADAR_comex_${tipo}_${f.desde}-${f.hasta}.xlsx`;
+    const nombre = `RADAR_${f.flujo === "expo" ? "exportaciones" : "importaciones"}_${tipo}_${f.desde}-${f.hasta}.xlsx`;
     return new NextResponse(Buffer.from(buffer as ArrayBuffer), {
       headers: {
         "content-type": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",

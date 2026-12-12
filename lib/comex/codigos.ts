@@ -49,7 +49,7 @@ export function nombreAduana(c: string, deBase?: string | null) {
   return deBase ?? ADUANAS[c] ?? `Aduana ${c}`;
 }
 export function nombrePais(c: string, deBase?: string | null) {
-  return deBase ?? `País ${c}`;
+  return deBase ?? (c ? `País ${c}` : "Sin país informado");
 }
 
 // Conceptos de la liquidación del despacho ("Códigos María" de ARCA, tabla de tipos de tributo).
