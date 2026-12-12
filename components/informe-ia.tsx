@@ -14,7 +14,7 @@ type Proveedor = "openrouter" | "openai" | "anthropic" | "gemini" | "custom";
 // sin aviso; el router siempre resuelve a uno vigente.
 const PROVEEDORES: { id: Proveedor; label: string; modeloPorDefecto: string }[] = [
   { id: "openrouter", label: "OpenRouter (modelo gratis)", modeloPorDefecto: "openrouter/free" },
-  { id: "gemini", label: "Google Gemini", modeloPorDefecto: "gemini-2.5-flash" },
+  { id: "gemini", label: "Google Gemini", modeloPorDefecto: "gemini-3.6-flash" },
   { id: "openai", label: "OpenAI", modeloPorDefecto: "gpt-4o-mini" },
   { id: "anthropic", label: "Anthropic", modeloPorDefecto: "claude-3-5-haiku-20241022" },
   { id: "custom", label: "Otro (compatible OpenAI)", modeloPorDefecto: "" },

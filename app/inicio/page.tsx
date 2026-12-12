@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { PLANES, PACK_EXTRA, DIAS_PRUEBA, pesos, type Plan } from "@/lib/planes";
 import Link from "next/link";
 import { createClient } from "@/lib/supabase/server";
 import { BuscadorPublico } from "@/components/inicio/buscador-publico";
@@ -28,16 +29,13 @@ function usd(v: number) {
   if (v >= 1e6) return `USD ${(v / 1e6).toLocaleString("es-AR", { maximumFractionDigits: 1 })} M`;
   return `USD ${Math.round(v / 1e3).toLocaleString("es-AR")} mil`;
 }
-// Precios finales con IVA incluido.
-const PLANES = [
-  { nombre: "Prueba gratis", precio: "15 días", nota: "Sin tarjeta. Al terminar, elegís si seguís.", boton: "Empezar gratis", destacado: false,
-    items: ["Informe completo por CUIT", "Comercio exterior con todas las pestañas", "Descarga en PDF y Excel"] },
-  { nombre: "Informe suelto", precio: "$6.900", nota: "Un informe completo de un CUIT, sin suscripción.", boton: "Comprar informe", destacado: false,
-    items: ["Situación en BCRA y Score Radar", "Datos fiscales de ARCA y apócrifos", "Descarga en PDF"] },
-  { nombre: "Plan Básico", precio: "$29.900", por: "por mes", nota: "Para controlar clientes y proveedores.", boton: "Elegir Básico", destacado: false,
-    items: ["Consultas de CUIT todos los meses", "BCRA, ARCA y apócrifos", "Descarga en PDF"] },
-  { nombre: "Plan Pro", precio: "$59.900", por: "por mes", nota: "Todo Radar, con comercio exterior.", boton: "Elegir Pro", destacado: true,
-    items: ["Todo lo del plan Básico", "Comercio exterior desde 2017", "Mis búsquedas, productos e importadores", "Descarga en Excel", "Informe con IA"] },
+const items = (p: Plan) => [
+  p.mensual ? `${p.consultas.toLocaleString("es-AR")} consultas de CUIT por mes` : "Informe completo de un CUIT",
+  "BCRA, ARCA y apócrifos",
+  p.comex === "completo" ? "Comercio exterior completo: búsquedas, productos y Excel" : "Ficha de comercio exterior de la empresa",
+  ...(p.informesIA ? [`${p.informesIA.toLocaleString("es-AR")} informes con IA por mes`] : []),
+  ...(p.mensual ? [p.usuarios === 1 ? "1 usuario" : `${p.usuarios} usuarios`] : []),
+  "Descarga en PDF",
 ];
 
 export default async function Inicio() {
@@ -136,24 +134,33 @@ export default async function Inicio() {
       <section className="px-6 py-14 border-t border-(--border) bg-(--surface)">
         <div className="max-w-6xl mx-auto">
           <h2 className="font-display text-2xl font-semibold text-(--fg) text-center mb-10">Precios</h2>
+          <div className="mb-6 flex flex-col sm:flex-row items-center justify-between gap-4 rounded-2xl border border-(--radar) bg-(--radar-glow) px-6 py-5">
+            <div>
+              <p className="font-display text-xl font-semibold text-(--fg)">Probalo gratis {DIAS_PRUEBA} días</p>
+              <p className="text-sm text-(--fg-muted)">Todo Radar, sin tarjeta. Al terminar, elegís el plan que te sirva.</p>
+            </div>
+            <Link href={user ? "/" : "/registro"} className="shrink-0 rounded-lg bg-(--radar) px-5 py-3 text-sm font-medium text-white">{user ? "Ir a Radar" : "Empezar gratis"}</Link>
+          </div>
           <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-5">
             {PLANES.map((p) => (
-              <div key={p.nombre} className={`flex flex-col rounded-2xl bg-(--bg) p-6 ${p.destacado ? "border-2 border-(--radar) shadow-lg" : "border border-(--border)"}`}>
+              <div key={p.id} className={`flex flex-col rounded-2xl bg-(--bg) p-6 ${p.destacado ? "border-2 border-(--radar) shadow-lg" : "border border-(--border)"}`}>
                 <p className="text-sm uppercase tracking-wider text-(--radar) font-semibold">{p.nombre}</p>
-                <p className="mt-2 font-display text-3xl font-semibold text-(--fg)">
-                  {p.precio}{p.por && <span className="ml-1 text-sm font-normal text-(--fg-muted)">{p.por}</span>}
+                <p className="mt-2 font-display text-(--fg)">
+                  <span className="text-3xl font-semibold">{pesos(p.precio)}</span>
+                  <span className="block text-sm text-(--fg-muted)">{p.mensual ? "por mes" : "cada informe"}</span>
                 </p>
-                <p className="mt-1 text-sm text-(--fg-muted)">{p.nota}</p>
+                <p className="mt-2 text-sm text-(--fg-muted)">{p.nota}</p>
                 <ul className="mt-5 mb-6 space-y-2 text-sm text-(--fg)">
-                  {p.items.map((x) => (
+                  {items(p).map((x) => (
                     <li key={x} className="flex gap-2"><Check size={16} className="shrink-0 text-(--ok) mt-0.5" /> {x}</li>
                   ))}
                 </ul>
-                <Link href={user ? "/" : "/registro"} className={`mt-auto block rounded-lg px-4 py-3 text-center text-sm font-medium ${p.destacado ? "bg-(--radar) text-white" : "border border-(--radar) text-(--radar) hover:bg-(--radar-glow)"}`}>{user ? "Ir a Radar" : p.boton}</Link>
+                <Link href={user ? "/" : "/registro"} className={`mt-auto block rounded-lg px-4 py-3 text-center text-sm font-medium ${p.destacado ? "bg-(--radar) text-white" : "border border-(--radar) text-(--radar) hover:bg-(--radar-glow)"}`}>{user ? "Ir a Radar" : p.mensual ? `Elegir ${p.nombre.replace("Plan ", "")}` : "Comprar informe"}</Link>
               </div>
             ))}
           </div>
-          <p className="mt-6 text-center text-xs text-(--fg-faint)">Precios finales en pesos, IVA incluido.</p>
+          <p className="mt-6 text-center text-sm text-(--fg-muted)">¿Te quedaste sin consultas? Sumá un pack de {PACK_EXTRA.consultas} consultas por {pesos(PACK_EXTRA.precio)}, sin cambiar de plan.</p>
+          <p className="mt-2 text-center text-xs text-(--fg-faint)">Precios finales en pesos, IVA incluido.</p>
         </div>
       </section>
 
