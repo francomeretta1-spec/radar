@@ -7,6 +7,7 @@ import { Card } from "@/components/ui/card";
 import { RiskBadge } from "@/components/ui/risk-badge";
 import { DeudaEvolucionChart } from "@/components/charts/deuda-evolucion-chart";
 import { InformeIA } from "@/components/informe-ia";
+import { ComexEtiqueta, ComexTarjeta } from "@/components/comex/comex-cuit";
 import { EntidadesBarChart } from "@/components/charts/entidades-bar-chart";
 import { InformeRadarPDF } from "@/components/pdf/informe-pdf";
 import {
@@ -150,6 +151,7 @@ export function ResultPanel({ data }: { data: ConsultaCompleta }) {
           <p className="text-sm text-(--fg-muted) mt-0.5 font-display">
             CUIT {formatoCuit(cuit)}
           </p>
+          <div className="mt-2"><ComexEtiqueta cuit={cuit} /></div>
         </div>
         <div className="flex flex-col items-end gap-2">
           {scoreRadar && infoScoreRadar ? (
@@ -312,6 +314,8 @@ export function ResultPanel({ data }: { data: ConsultaCompleta }) {
 
 
       {/* Datos ARCA */}
+      <ComexTarjeta cuit={cuit} />
+
       <Card eyebrow="ARCA" title="Datos fiscales">
         {arca?.ok && arca.datos?.datosGenerales ? (
           <div className="grid sm:grid-cols-2 gap-x-8 gap-y-3 text-sm">

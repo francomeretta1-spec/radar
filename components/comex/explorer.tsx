@@ -125,6 +125,13 @@ export function ComexExplorer() {
     if (data) setVista({ tipo: "producto", data });
   }
 
+  // Desde el informe de "Consultar CUIT": /comex?importador=ID abre la ficha.
+  useEffect(() => {
+    const id = Number(new URLSearchParams(window.location.search).get("importador"));
+    if (Number.isInteger(id) && id > 0) abrirImportador(id, "12");
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
   function onSubmit(e: React.FormEvent) {
     e.preventDefault();
     const q = texto.trim();
