@@ -138,7 +138,7 @@ export function BusquedaComex({ onImportador, onProducto }: { onImportador: (id:
     setEstado("cargando");
     try {
       const r = await fetch(`/api/comex/buscar?${query(filtros)}`);
-      const body = await r.json();
+      const body = await r.json().catch(() => ({ error: r.status === 504 ? "La base de comercio exterior no respondió a tiempo (probablemente el puerto del servidor está bloqueado)." : `Error del servidor (${r.status}).` }));
       if (!r.ok) { setError(body.error || "Ocurrió un error."); setEstado("error"); return; }
       setRes(body);
       setBuscado(filtros);

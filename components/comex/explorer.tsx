@@ -64,7 +64,7 @@ export function ComexExplorer() {
     setVista({ tipo: "cargando" });
     try {
       const res = await fetch(url);
-      const body = await res.json();
+      const body = await res.json().catch(() => ({ error: res.status === 504 ? "La base de comercio exterior no respondió a tiempo (probablemente el puerto del servidor está bloqueado)." : `Error del servidor (${res.status}).` }));
       if (!res.ok) {
         setVista({ tipo: "error", mensaje: body.error || "Ocurrió un error." });
         return null;
