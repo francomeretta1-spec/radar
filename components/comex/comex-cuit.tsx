@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import { Ship, ArrowRight } from "lucide-react";
 import { Card } from "@/components/ui/card";
-import { usd, numero, periodoLabel, nombreLegible, DescNcm, type Mes, type Monto } from "@/components/comex/comun";
+import { usd, numero, periodoLabel, DescNcm, type Mes, type Monto } from "@/components/comex/comun";
 
 // Comercio exterior de un CUIT dentro del informe de "Consultar CUIT":
 // una etiqueta "Importador" arriba y un resumen de sus importaciones.
@@ -72,11 +72,9 @@ export function ComexTarjeta({ cuit }: { cuit: string }) {
     <div id="comercio-exterior" className="scroll-mt-6">
       <Card eyebrow="ARCA · Comercio exterior" title="Importaciones">
         <div className="space-y-5">
-          <p className="text-sm text-(--fg-muted)">
-            Figura como importador{d.nombres.length === 1 ? <> con el nombre <span className="text-(--fg)">{nombreLegible(d.nombres[0].nombre)}</span></> : null}
-            {d.historia.desde ? <> desde {periodoLabel(d.historia.desde)}, con último despacho en {periodoLabel(d.historia.hasta ?? d.historia.desde)}.</> : "."}
-            {d.coincidencia === "posible" && <span className="block text-xs text-(--fg-faint) mt-1">El nombre que publica ARCA coincide con este CUIT y con otros parecidos: tomalo como posible.</span>}
-          </p>
+          {d.coincidencia === "posible" && (
+            <p className="text-xs text-(--fg-faint)">El nombre que publica ARCA coincide con este CUIT y con otros parecidos: tomalo como posible.</p>
+          )}
 
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
             {[

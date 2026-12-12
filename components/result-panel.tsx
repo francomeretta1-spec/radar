@@ -314,8 +314,6 @@ export function ResultPanel({ data }: { data: ConsultaCompleta }) {
 
 
       {/* Datos ARCA */}
-      <ComexTarjeta cuit={cuit} />
-
       <Card eyebrow="ARCA" title="Datos fiscales">
         {arca?.ok && arca.datos?.datosGenerales ? (
           <div className="grid sm:grid-cols-2 gap-x-8 gap-y-3 text-sm">
@@ -472,6 +470,9 @@ export function ResultPanel({ data }: { data: ConsultaCompleta }) {
           <p className="text-sm text-(--fg-muted)">No se pudo verificar la base de apócrifos.</p>
         )}
       </Card>
+
+      {/* Comercio exterior — después de datos fiscales y apócrifos, antes del detalle de BCRA */}
+      <ComexTarjeta cuit={cuit} />
 
       {/* Detalle por entidad — después de ARCA, ya con el panorama fiscal completo */}
       {entidadesActuales.length > 0 && (
