@@ -28,8 +28,17 @@ function usd(v: number) {
   if (v >= 1e6) return `USD ${(v / 1e6).toLocaleString("es-AR", { maximumFractionDigits: 1 })} M`;
   return `USD ${Math.round(v / 1e3).toLocaleString("es-AR")} mil`;
 }
-// Precio del plan mensual: se define en Vercel (variable RADAR_PRECIO_MENSUAL, ej. "$25.000 + IVA").
-const PRECIO = process.env.RADAR_PRECIO_MENSUAL;
+// Precios finales con IVA incluido.
+const PLANES = [
+  { nombre: "Prueba gratis", precio: "15 días", nota: "Sin tarjeta. Al terminar, elegís si seguís.", boton: "Empezar gratis", destacado: false,
+    items: ["Informe completo por CUIT", "Comercio exterior con todas las pestañas", "Descarga en PDF y Excel"] },
+  { nombre: "Informe suelto", precio: "$6.900", nota: "Un informe completo de un CUIT, sin suscripción.", boton: "Comprar informe", destacado: false,
+    items: ["Situación en BCRA y Score Radar", "Datos fiscales de ARCA y apócrifos", "Descarga en PDF"] },
+  { nombre: "Plan Básico", precio: "$24.900", por: "por mes", nota: "Para controlar clientes y proveedores.", boton: "Elegir Básico", destacado: false,
+    items: ["Consultas de CUIT todos los meses", "BCRA, ARCA y apócrifos", "Descarga en PDF"] },
+  { nombre: "Plan Pro", precio: "$59.900", por: "por mes", nota: "Todo Radar, con comercio exterior.", boton: "Elegir Pro", destacado: true,
+    items: ["Todo lo del plan Básico", "Comercio exterior desde 2017", "Mis búsquedas, productos e importadores", "Descarga en Excel", "Informe con IA"] },
+];
 
 export default async function Inicio() {
   const supabase = await createClient();
@@ -125,32 +134,26 @@ export default async function Inicio() {
       )}
 
       <section className="px-6 py-14 border-t border-(--border) bg-(--surface)">
-        <div className="max-w-4xl mx-auto">
+        <div className="max-w-6xl mx-auto">
           <h2 className="font-display text-2xl font-semibold text-(--fg) text-center mb-10">Precios</h2>
-          <div className="grid md:grid-cols-2 gap-6">
-            <div className="rounded-2xl border border-(--border) bg-(--bg) p-7">
-              <p className="text-sm uppercase tracking-wider text-(--radar) font-semibold">Prueba gratis</p>
-              <p className="mt-2 font-display text-4xl font-semibold text-(--fg)">15 días</p>
-              <p className="mt-1 text-sm text-(--fg-muted)">Sin tarjeta. Al terminar, elegís si seguís.</p>
-              <ul className="mt-5 space-y-2 text-sm text-(--fg)">
-                {["Informe completo por CUIT", "Comercio exterior con todas las pestañas", "Descarga en PDF y Excel"].map((x) => (
-                  <li key={x} className="flex gap-2"><Check size={16} className="text-(--ok) mt-0.5" /> {x}</li>
-                ))}
-              </ul>
-              <Link href={user ? "/" : "/registro"} className="mt-6 block rounded-lg border border-(--radar) px-5 py-3 text-center text-sm font-medium text-(--radar) hover:bg-(--radar-glow)">{user ? "Ir a Radar" : "Empezar gratis"}</Link>
-            </div>
-            <div className="rounded-2xl border-2 border-(--radar) bg-(--bg) p-7 shadow-lg">
-              <p className="text-sm uppercase tracking-wider text-(--radar) font-semibold">Plan mensual</p>
-              <p className="mt-2 font-display text-4xl font-semibold text-(--fg)">{PRECIO ?? "Próximamente"}</p>
-              <p className="mt-1 text-sm text-(--fg-muted)">{PRECIO ? "por mes" : "Estamos definiendo el precio."}</p>
-              <ul className="mt-5 space-y-2 text-sm text-(--fg)">
-                {["Consultas de CUIT todos los meses", "Informe con IA", "Comercio exterior desde 2017", "Mis búsquedas, productos e importadores"].map((x) => (
-                  <li key={x} className="flex gap-2"><Check size={16} className="text-(--ok) mt-0.5" /> {x}</li>
-                ))}
-              </ul>
-              <Link href={user ? "/" : "/registro"} className="mt-6 block rounded-lg bg-(--radar) px-5 py-3 text-center text-sm font-medium text-white">{user ? "Ir a Radar" : "Crear cuenta"}</Link>
-            </div>
+          <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-5">
+            {PLANES.map((p) => (
+              <div key={p.nombre} className={`flex flex-col rounded-2xl bg-(--bg) p-6 ${p.destacado ? "border-2 border-(--radar) shadow-lg" : "border border-(--border)"}`}>
+                <p className="text-sm uppercase tracking-wider text-(--radar) font-semibold">{p.nombre}</p>
+                <p className="mt-2 font-display text-3xl font-semibold text-(--fg)">
+                  {p.precio}{p.por && <span className="ml-1 text-sm font-normal text-(--fg-muted)">{p.por}</span>}
+                </p>
+                <p className="mt-1 text-sm text-(--fg-muted)">{p.nota}</p>
+                <ul className="mt-5 mb-6 space-y-2 text-sm text-(--fg)">
+                  {p.items.map((x) => (
+                    <li key={x} className="flex gap-2"><Check size={16} className="shrink-0 text-(--ok) mt-0.5" /> {x}</li>
+                  ))}
+                </ul>
+                <Link href={user ? "/" : "/registro"} className={`mt-auto block rounded-lg px-4 py-3 text-center text-sm font-medium ${p.destacado ? "bg-(--radar) text-white" : "border border-(--radar) text-(--radar) hover:bg-(--radar-glow)"}`}>{user ? "Ir a Radar" : p.boton}</Link>
+              </div>
+            ))}
           </div>
+          <p className="mt-6 text-center text-xs text-(--fg-faint)">Precios finales en pesos, IVA incluido.</p>
         </div>
       </section>
 
