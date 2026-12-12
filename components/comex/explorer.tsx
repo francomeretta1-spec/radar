@@ -250,7 +250,7 @@ function RangoTexto({ r }: { r: RangoInfo }) {
   if (!r.ultimo) return <p className="text-xs text-(--fg-faint)">Todavía no hay meses cargados.</p>;
   return (
     <p className="text-xs text-(--fg-faint)">
-      Período: {periodoLabel(r.desde)} a {periodoLabel(r.hasta)} · Fuente: ARCA, información agregada de comercio exterior. Montos FOB en dólares.
+      Período: {periodoLabel(r.desde)} a {periodoLabel(r.hasta)} · Fuente: ARCA. Montos FOB en dólares.
     </p>
   );
 }
@@ -341,7 +341,6 @@ function Importador({ data, onProducto }: { data: FichaImportador; onProducto: (
           </div>
         </>
       )}
-      <Aviso />
     </>
   );
 }
@@ -410,15 +409,7 @@ function Producto({ data, onImportador, onPosicion }: { data: FichaProducto; onI
           </div>
         </>
       )}
-      <Aviso />
     </>
   );
 }
 
-function Aviso() {
-  return (
-    <p className="text-xs text-(--fg-faint)">
-      ARCA publica el nombre del importador recortado a 30 caracteres y sin CUIT, por lo que puede haber coincidencias entre empresas con nombres parecidos. Los precios por unidad son promedios simples (FOB dividido cantidad declarada).
-    </p>
-  );
-}

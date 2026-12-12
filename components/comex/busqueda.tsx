@@ -396,7 +396,7 @@ export function BusquedaComex({ onImportador, onProducto }: { onImportador: (id:
 
           <p className="text-xs text-(--radar) pt-1">
             Información disponible desde {mesLargo(primero)} hasta {mesLargo(ultimo)}.
-            {op.meses.primeroDetalle ? <span className="text-(--fg-faint)"> El detalle por importador empieza en {mesLargo(op.meses.primeroDetalle)} (ARCA no lo publicó para casi todo 2017 y 2018).</span> : null}
+            {op.meses.primeroDetalle ? <span className="text-(--fg-faint)"> Detalle por importador desde {mesLargo(op.meses.primeroDetalle)}.</span> : null}
           </p>
 
           <div className="flex flex-wrap items-center gap-3">
@@ -648,7 +648,7 @@ function ResultadoVista({ res, filtros, pestana, setPestana, onAplicar, onMis, o
       </div>
 
       <p className="text-xs text-(--fg-faint)">
-        Fuente: ARCA, información agregada de comercio exterior. Montos FOB en dólares; un registro es un ítem de un despacho. ARCA publica el nombre del importador recortado a 30 caracteres y sin CUIT: el CUIT se asigna con el padrón de ARCA y puede faltar si hay empresas con nombres parecidos. Las búsquedas y las listas &quot;Mis productos&quot; y &quot;Mis importadores&quot; quedan guardadas en este navegador.
+        Fuente: ARCA. Montos FOB en dólares.
       </p>
     </>
   );
