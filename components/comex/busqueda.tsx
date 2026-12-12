@@ -629,7 +629,7 @@ function ResultadoVista({ res, filtros, pestana, setPestana, onAplicar, onMis, o
           {pestana === "resumen" && (
             <>
               {res.porMes.length > 1 && <GraficoMensual data={res.porMes} />}
-              <div className="grid lg:grid-cols-[minmax(0,1.8fr)_minmax(0,1fr)] gap-x-8 gap-y-10 items-start">
+              <div className="grid lg:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)] gap-x-8 gap-y-10 items-start">
                 {tablaPartidas(true)}
                 {tablaSimple("paises", true)}
                 {tablaImportadores(true)}
@@ -699,7 +699,7 @@ function TablaV<T extends Fila>({ titulo, filas, totales, compacta, nombre, text
                   value={buscar}
                   onChange={(e) => { setBuscar(e.target.value); setPagina(1); }}
                   placeholder="Filtrar en la tabla…"
-                  className="mt-1 w-full max-w-72 rounded bg-white/95 px-2 py-0.5 text-xs font-normal text-slate-800 placeholder:text-slate-400"
+                  className="mt-1 w-full min-w-24 max-w-72 rounded bg-white/95 px-2 py-0.5 text-xs font-normal text-slate-800 placeholder:text-slate-400"
                 />
               </th>
               <th className={th + " text-right"}><button onClick={() => ordenar("items")} className="ml-auto flex items-center gap-1 uppercase">Registros {flecha("items")}</button></th>
@@ -720,7 +720,7 @@ function TablaV<T extends Fila>({ titulo, filas, totales, compacta, nombre, text
           <tbody>
             {mostradas.map((x) => (
               <tr key={x.codigo} className="border-b border-(--border-soft) align-top">
-                <td className="px-2 py-2 min-w-64">{nombre(x)}</td>
+                <td className={`px-2 py-2 ${compacta ? "" : "min-w-64"}`}>{nombre(x)}</td>
                 <td className="px-2 py-2 text-right">
                   <button onClick={() => onVerRegistros(aOpcion(x))} title="Ver el detalle de estos registros" className="underline text-(--fg) hover:text-(--radar)">{numero(x.items)}</button>
                 </td>
