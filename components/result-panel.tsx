@@ -151,14 +151,28 @@ export function ResultPanel({ data }: { data: ConsultaCompleta }) {
           <p className="text-sm text-(--fg-muted) mt-0.5 font-display">
             CUIT {formatoCuit(cuit)}
           </p>
-          <div className="mt-2"><ComexEtiqueta cuit={cuit} /></div>
+          {/* Señales rápidas: score, estado en ARCA, apócrifos y comercio exterior */}
+          <div className="mt-3 flex flex-wrap items-center gap-2">
+            {scoreRadar && infoScoreRadar ? (
+              <RiskBadge nivel={infoScoreRadar.nivel} label={`Score Radar · ${scoreRadar.label}`} />
+            ) : (
+              <RiskBadge nivel={infoSituacion.nivel} label={`${peorSituacion} · ${infoSituacion.label}`} />
+            )}
+            {errorConstancia && errorConstancia.length > 0 ? (
+              <RiskBadge nivel="danger" label="CUIT limitada o cancelada en ARCA" />
+            ) : estadoClave ? (
+              <RiskBadge
+                nivel={estadoClave === "ACTIVO" ? "ok" : "danger"}
+                label={estadoClave === "ACTIVO" ? "CUIT activo en ARCA" : `CUIT ${estadoClave.toLowerCase()} en ARCA`}
+              />
+            ) : null}
+            {apoc?.ok && (
+              <RiskBadge nivel={esApocrifo ? "danger" : "ok"} label={esApocrifo ? "Figura como apócrifo" : "No es apócrifo"} />
+            )}
+            <ComexEtiqueta cuit={cuit} />
+          </div>
         </div>
         <div className="flex flex-col items-end gap-2">
-          {scoreRadar && infoScoreRadar ? (
-            <RiskBadge nivel={infoScoreRadar.nivel} label={`Score Radar · ${scoreRadar.label}`} />
-          ) : (
-            <RiskBadge nivel={infoSituacion.nivel} label={`${peorSituacion} · ${infoSituacion.label}`} />
-          )}
           <a
             href={pdfInstance.url ?? undefined}
             download={`radar-informe-${cuit}.pdf`}
