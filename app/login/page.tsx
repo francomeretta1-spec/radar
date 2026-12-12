@@ -32,7 +32,9 @@ export default function LoginPage() {
       return;
     }
 
-    router.push("/");
+    // Si venía de la página de inicio con un CUIT, abre directamente su informe.
+    const cuit = new URLSearchParams(window.location.search).get("cuit")?.replace(/\D/g, "");
+    router.push(cuit && cuit.length === 11 ? `/?cuit=${cuit}` : "/");
     router.refresh();
   }
 
@@ -50,7 +52,8 @@ export default function LoginPage() {
       <section className="flex items-center justify-center px-6 py-16">
         <div className="w-full max-w-sm">
           <div className="mb-10">
-            <h1 className="font-display text-3xl font-semibold tracking-tight text-(--fg)">
+            <Link href="/inicio" className="text-xs text-(--fg-faint) hover:text-(--radar)">← Volver al inicio</Link>
+            <h1 className="font-display text-3xl font-semibold tracking-tight text-(--fg) mt-3">
               Radar
             </h1>
             <p className="mt-2 text-sm text-(--fg-muted)">

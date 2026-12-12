@@ -27,12 +27,14 @@ export async function updateSession(request: NextRequest) {
     data: { user },
   } = await supabase.auth.getUser()
 
-  const isAuthRoute = request.nextUrl.pathname.startsWith('/login') ||
-    request.nextUrl.pathname.startsWith('/registro')
+  const path = request.nextUrl.pathname
+  const isAuthRoute = path.startsWith('/login') || path.startsWith('/registro')
+  // Página de inicio pública y su consulta de vista previa (con límite por IP).
+  const isPublic = path === '/inicio' || path.startsWith('/api/publico/')
 
-  if (!user && !isAuthRoute) {
+  if (!user && !isAuthRoute && !isPublic) {
     const url = request.nextUrl.clone()
-    url.pathname = '/login'
+    url.pathname = path === '/' ? '/inicio' : '/login'
     return NextResponse.redirect(url)
   }
 
