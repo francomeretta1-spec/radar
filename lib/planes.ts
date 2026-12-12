@@ -28,4 +28,7 @@ export const PLANES: Plan[] = [
 export const PACK_EXTRA = { consultas: 100, precio: 14900 };
 export const DIAS_PRUEBA = 15;
 
+// Informe con IA: poner en false para sacarlo de los planes y de la página de inicio.
+export const MOSTRAR_IA = true;
+
 export const pesos = (n: number) => `$${n.toLocaleString("es-AR")}`;
