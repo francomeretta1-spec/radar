@@ -1,6 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
 import type { ConsultaCompleta } from "@/lib/api/types";
 import { armarContextoParaIA } from "@/lib/risk";
+import { createClient } from "@/lib/supabase/server";
+import { registrarUso } from "@/lib/uso";
 
 type Proveedor = "openrouter" | "openai" | "anthropic" | "gemini" | "custom";
 
@@ -103,7 +105,25 @@ function extraerTexto(proveedor: Proveedor, body: unknown): string | undefined {
   return choices?.[0]?.message?.content;
 }
 
+// Tamaño máximo del pedido: evita que alguien mande un "contexto" gigante
+// para gastar tokens con la key del servidor.
+const MAX_BYTES_PEDIDO = 200_000;
+
 export async function POST(req: NextRequest) {
+  const supabase = await createClient();
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+
+  if (!user) {
+    return NextResponse.json({ error: "No autenticado." }, { status: 403 });
+  }
+
+  const largo = Number(req.headers.get("content-length") || 0);
+  if (largo > MAX_BYTES_PEDIDO) {
+    return NextResponse.json({ error: "La consulta es demasiado grande." }, { status: 413 });
+  }
+
   let data: ConsultaCompleta;
   let proveedor: Proveedor;
   let apiKey: string;
@@ -114,9 +134,25 @@ export async function POST(req: NextRequest) {
     const body = await req.json();
     data = body?.data;
     proveedor = (body?.proveedor as Proveedor) || PROVEEDOR_POR_DEFECTO;
-    apiKey = typeof body?.apiKey === "string" && body.apiKey.trim() ? body.apiKey.trim() : KEY_POR_PROVEEDOR[proveedor] || "";
+    const keyDelUsuario = typeof body?.apiKey === "string" && body.apiKey.trim() ? body.apiKey.trim() : "";
+    const urlDelUsuario = typeof body?.baseUrl === "string" && body.baseUrl.trim() ? body.baseUrl.trim() : "";
+    apiKey = keyDelUsuario || KEY_POR_PROVEEDOR[proveedor] || "";
     model = typeof body?.model === "string" && body.model.trim() ? body.model.trim() : MODELO_POR_DEFECTO[proveedor];
-    baseUrl = typeof body?.baseUrl === "string" && body.baseUrl.trim() ? body.baseUrl.trim() : BASE_URL_SERVIDOR;
+
+    // Seguridad: la key del servidor SOLO se manda a la URL configurada en el
+    // servidor (RADAR_AI_BASE_URL). Una URL elegida por el usuario solo se
+    // acepta si el usuario trae también su propia key; si no, alguien podría
+    // apuntar a un servidor suyo y quedarse con nuestra key.
+    if (urlDelUsuario && !keyDelUsuario) {
+      return NextResponse.json(
+        { error: "Para usar una URL propia tenés que cargar también tu propia API Key." },
+        { status: 400 }
+      );
+    }
+    baseUrl = urlDelUsuario || BASE_URL_SERVIDOR;
+    if (urlDelUsuario && !/^https:\/\//i.test(urlDelUsuario)) {
+      return NextResponse.json({ error: "La URL del endpoint tiene que empezar con https://." }, { status: 400 });
+    }
 
     if (!data || !data.cuit) {
       return NextResponse.json({ error: "Faltan los datos de la consulta." }, { status: 400 });
@@ -138,6 +174,15 @@ export async function POST(req: NextRequest) {
     }
   } catch {
     return NextResponse.json({ error: "Cuerpo de la solicitud inválido." }, { status: 400 });
+  }
+
+  // Solo cuenta para el cupo cuando se usa la key del servidor (la del
+  // cliente la paga el cliente).
+  if (apiKey === KEY_POR_PROVEEDOR[proveedor]) {
+    const uso = await registrarUso(supabase, user.id, "informe_ia", data.cuit);
+    if (!uso.ok) {
+      return NextResponse.json({ error: uso.error }, { status: uso.status });
+    }
   }
 
   const contexto = armarContextoParaIA(data);

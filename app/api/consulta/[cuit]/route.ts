@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
+import { registrarUso } from "@/lib/uso";
 import type {
   ConsultaCompleta,
   DeudasActuales,
@@ -210,6 +211,11 @@ export async function GET(
       { error: "El CUIT debe tener 11 dígitos." },
       { status: 400 }
     );
+  }
+
+  const uso = await registrarUso(supabase, user.id, "consulta", cuit);
+  if (!uso.ok) {
+    return NextResponse.json({ error: uso.error }, { status: uso.status });
   }
 
   const erroresBcra: string[] = [];

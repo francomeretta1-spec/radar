@@ -16,14 +16,18 @@ export default function RegistroPage() {
     e.preventDefault();
     setError(null);
 
-    if (password.length < 6) {
-      setError("La contraseña debe tener al menos 6 caracteres.");
+    if (password.length < 8) {
+      setError("La contraseña debe tener al menos 8 caracteres.");
       return;
     }
 
     setLoading(true);
     const supabase = createClient();
-    const { error } = await supabase.auth.signUp({ email, password });
+    const { error } = await supabase.auth.signUp({
+      email,
+      password,
+      options: { emailRedirectTo: `${window.location.origin}/login` },
+    });
     setLoading(false);
 
     if (error) {
@@ -52,7 +56,7 @@ export default function RegistroPage() {
               <h1 className="font-display text-2xl font-semibold text-(--fg)">Revisá tu correo</h1>
               <p className="mt-3 text-sm text-(--fg-muted)">
                 Te enviamos un enlace de confirmación a <strong className="text-(--fg)">{email}</strong>.
-                Confirmá tu cuenta para poder ingresar.
+                Confirmá tu cuenta para poder ingresar. Tus 15 días de prueba empiezan cuando te registrás.
               </p>
               <Link href="/login" className="mt-6 inline-block text-sm text-(--radar) hover:underline">
                 Volver a iniciar sesión
@@ -65,7 +69,7 @@ export default function RegistroPage() {
                   Crear cuenta
                 </h1>
                 <p className="mt-2 text-sm text-(--fg-muted)">
-                  Registrate para empezar a consultar CUITs.
+                  Probá Radar gratis durante 15 días. No necesitás tarjeta.
                 </p>
               </div>
 
@@ -96,7 +100,7 @@ export default function RegistroPage() {
                     value={password}
                     onChange={(e) => setPassword(e.target.value)}
                     className="w-full rounded-md bg-(--surface) border border-(--border) px-3.5 py-2.5 text-sm text-(--fg) placeholder:text-(--fg-faint) focus:border-(--radar-dim) transition-colors"
-                    placeholder="Mínimo 6 caracteres"
+                    placeholder="Mínimo 8 caracteres"
                   />
                 </div>
 

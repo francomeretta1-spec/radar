@@ -1,0 +1,18 @@
+# dependencias
+/node_modules
+
+# build de Next.js
+/.next/
+/out/
+*.tsbuildinfo
+
+# variables de entorno: NUNCA subirlas (tienen claves)
+.env
+.env*.local
+.env.*
+!.env.example
+
+# varios
+.DS_Store
+.vercel
+npm-debug.log*
