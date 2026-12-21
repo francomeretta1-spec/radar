@@ -79,3 +79,19 @@ Las aduanas están en `esquema.sql` (tabla SINTIA de ARCA, paisesaduanas.zip).
 3. En Vercel → Settings → Environment Variables:
    `COMEX_DATABASE_URL=postgres://radar_lectura:CLAVE@IP_DEL_VPS:15432/comex` (Production y Preview).
 4. Las variables nuevas se aplican en la próxima implementación de Vercel.
+
+## Datos propios de ARCA para el informe (sin ARCANUM)
+
+El mismo cargador guarda dos archivos públicos de ARCA para que RADAR arme el informe sin usar
+los web services de ARCA:
+
+- `arca_padron`: padrón completo de condición tributaria (≈6,1 millones de CUIT): denominación
+  (cortada a 30 letras), Ganancias, IVA, categoría de monotributo, integrante de sociedades,
+  empleador y actividad de monotributo. Se recarga con el cruce del padrón (cada 30 días).
+  Fuente: https://www.arca.gob.ar/genericos/cInscripcion/archivoCompleto.asp
+- `arca_apocrifos`: base completa de facturas apócrifas (≈46.000 CUIT, con fecha de condición,
+  fecha de publicación y descripción). Se recarga una vez por semana (`node cargar.mjs --apocrifos`).
+  Fuente: "Descargar listado completo" en https://servicioscf.afip.gob.ar/Facturacion/facturasApocrifas/default.aspx
+
+Para cargarlos desde archivos ya bajados: `COMEX_PADRON_ARCHIVO=apellidoNombreDenominacion.zip` y
+`COMEX_APOC_ARCHIVO=FacturasApocrifas.zip`. El padrón completo ocupa ≈700 MB en la base.

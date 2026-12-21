@@ -264,3 +264,31 @@ create table if not exists comex_padron (
   empleador text
 );
 create index if not exists comex_padron_denominacion_trgm on comex_padron using gin (denominacion gin_trgm_ops);
+
+-- Padrón completo de condición tributaria de ARCA (todas las personas y empresas), para que RADAR
+-- no dependa de los web services de ARCA. Lo reemplaza entero cada carga del padrón (cargar.mjs --padron).
+-- Códigos: ganancias NI/AC/EX/NC; iva NI/AC/EX/NA/XN/AN; monotributo NI o categoría (A a K, BT, AP, AC, AL, AV, AT);
+-- integrante_soc y empleador N/S; actividad_monotributo 00 a 11.
+create table if not exists arca_padron (
+  cuit text primary key,
+  denominacion text not null,
+  ganancias text,
+  iva text,
+  monotributo text,
+  integrante_soc text,
+  empleador text,
+  actividad_monotributo text
+);
+
+-- Base de facturas apócrifas de ARCA (APOC), completa. Se recarga una vez por semana (cargar.mjs --apocrifos).
+create table if not exists arca_apocrifos (
+  cuit text primary key,
+  fecha_condicion date,
+  fecha_publicacion date,
+  descripcion text
+);
+create table if not exists arca_apocrifos_carga (
+  id serial primary key,
+  cargado_en timestamptz not null default now(),
+  registros integer not null
+);

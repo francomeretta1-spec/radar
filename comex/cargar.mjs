@@ -8,10 +8,13 @@
 //   node comex/cargar.mjs 201702 202611           un rango de meses
 //   node comex/cargar.mjs --archivo 202610.zip    desde un ZIP ya descargado
 //   node comex/cargar.mjs --padron                asigna CUIT a los importadores con el padrón de ARCA
+//                                                 y guarda el padrón completo (arca_padron)
+//   node comex/cargar.mjs --apocrifos             carga la base de facturas apócrifas de ARCA (arca_apocrifos)
 //   node comex/cargar.mjs --continuo              carga todos los meses que falten desde COMEX_DESDE
 //                                                 (por defecto 201702) y vuelve a revisar cada 12 horas;
 //                                                 una vez por semana recarga los últimos 3 meses si ARCA los cambió
 //
+// Archivos ya descargados (opcional): COMEX_PADRON_ARCHIVO y COMEX_APOC_ARCHIVO.
 // Variables: COMEX_DATABASE_URL (obligatoria), COMEX_GUARDAR_ZIP (carpeta donde guardar los ZIP
 // originales, opcional), COMEX_DESDE (AAAAMM, para --continuo).
 // Para ahorrar disco: COMEX_IMPUESTOS=total guarda solo el total de impuestos de cada ítem en vez del
@@ -423,6 +426,72 @@ function compactarNombre(s) {
   return normalizarNombre(s).replace(/[^A-Z0-9#]/g, "");
 }
 
+// ---------- Base de facturas apócrifas (APOC) de ARCA ----------
+
+// "Descargar listado completo" de https://servicioscf.afip.gob.ar/Facturacion/facturasApocrifas/default.aspx
+const URL_APOC = "https://servicioscf.afip.gob.ar/Facturacion/facturasApocrifas/DownloadFile.aspx";
+
+// dd/mm/aaaa -> aaaa-mm-dd (o null)
+const fechaApoc = (s) => {
+  const m = /^(\d{2})\/(\d{2})\/(\d{4})$/.exec((s ?? "").trim());
+  return m ? `${m[3]}-${m[2]}-${m[1]}` : null;
+};
+
+// Baja la base completa de apócrifos (CUIT, fecha de condición, fecha de publicación, descripción)
+// y reemplaza la tabla arca_apocrifos. Acepta el .txt suelto o dentro de un ZIP.
+async function cargarApocrifos(db) {
+  const t0 = Date.now();
+  const local = process.env.COMEX_APOC_ARCHIVO;
+  const destino = local || path.join(os.tmpdir(), "apocrifos.descarga");
+  if (!local) {
+    const res = await fetch(URL_APOC, { signal: AbortSignal.timeout(10 * 60 * 1000) });
+    if (!res.ok || !res.body) throw new Error(`ARCA respondió ${res.status} al bajar los apócrifos`);
+    await pipeline(Readable.fromWeb(res.body), fs.createWriteStream(destino));
+  }
+  const cabecera = Buffer.alloc(2);
+  const fd = fs.openSync(destino, "r");
+  fs.readSync(fd, cabecera, 0, 2, 0);
+  fs.closeSync(fd);
+  let entrada;
+  if (cabecera.toString("latin1") === "PK") {
+    const zip = await abrirZip(destino);
+    const archivo = zip.nombres.find((n) => !n.endsWith("/"));
+    if (!archivo) throw new Error("el ZIP de apócrifos está vacío");
+    entrada = await zip.abrir(archivo);
+  } else {
+    entrada = fs.createReadStream(destino);
+  }
+  const filas = new Map();
+  // ARCA publica este archivo en UTF-8.
+  const rl = readline.createInterface({ input: entrada.setEncoding("utf8"), crlfDelay: Infinity });
+  for await (const linea of rl) {
+    if (!linea || linea.startsWith("#")) continue;
+    const p = linea.split(",");
+    const cuit = p[0]?.trim();
+    if (!/^\d{11}$/.test(cuit ?? "")) continue;
+    // La descripción puede tener comas; cada renglón termina en ",<tab>".
+    const descripcion = p.slice(3).join(",").replace(/[,\s]+$/, "").trim() || null;
+    filas.set(cuit, [cuit, fechaApoc(p[1]), fechaApoc(p[2]), descripcion]);
+  }
+  if (!local) fs.rmSync(destino, { force: true });
+  // Si el archivo vino vacío o cortado, no se pisa la base anterior.
+  if (filas.size < 1000) throw new Error(`la base de apócrifos trajo solo ${filas.size} CUIT; se mantiene la anterior`);
+
+  await db.query("begin");
+  try {
+    await db.query("delete from arca_apocrifos");
+    await insertarPorLotes(db,
+      "insert into arca_apocrifos (cuit, fecha_condicion, fecha_publicacion, descripcion) select * from unnest($1::text[], $2::date[], $3::date[], $4::text[])",
+      [...filas.values()], (l) => [0, 1, 2, 3].map((c) => l.map((f) => f[c])));
+    await db.query("insert into arca_apocrifos_carga (registros) values ($1)", [filas.size]);
+    await db.query("commit");
+  } catch (err) {
+    await db.query("rollback");
+    throw err;
+  }
+  log(`Apócrifos: ${filas.size.toLocaleString("es-AR")} CUIT (${Math.round((Date.now() - t0) / 1000)} s)`);
+}
+
 async function asignarCuits(db) {
   const t0 = Date.now();
   const { rows } = await db.query("select id, nombre from comex_importador");
@@ -452,6 +521,20 @@ async function asignarCuits(db) {
   // Se arma en una tabla nueva y al final reemplaza a la anterior. Personas humanas no se guardan.
   await db.query("drop table if exists comex_padron_nuevo");
   await db.query("create unlogged table comex_padron_nuevo (cuit text, denominacion text, imp_ganancias text, imp_iva text, empleador text)");
+  // Padrón completo (todas las personas y empresas): fuente propia de RADAR para la condición
+  // tributaria, sin depender de los web services de ARCA. Mismo reemplazo al final.
+  await db.query("drop table if exists arca_padron_nuevo");
+  await db.query(`create unlogged table arca_padron_nuevo (cuit text, denominacion text, ganancias text, iva text,
+    monotributo text, integrante_soc text, empleador text, actividad_monotributo text)`);
+  let completo = [];
+  const volcarCompleto = async () => {
+    if (!completo.length) return;
+    const l = completo;
+    completo = [];
+    await db.query(
+      "insert into arca_padron_nuevo select * from unnest($1::text[], $2::text[], $3::text[], $4::text[], $5::text[], $6::text[], $7::text[], $8::text[])",
+      [0, 1, 2, 3, 4, 5, 6, 7].map((c) => l.map((f) => f[c])));
+  };
   let sociedades = [];
   let totalSociedades = 0;
   const volcar = async () => {
@@ -467,6 +550,13 @@ async function asignarCuits(db) {
     if (linea.length < 41) continue;
     registros++;
     const denominacion = linea.slice(11, 41);
+    // Diseño de registro de ARCA: CUIT 1-11, denominación 12-41, Ganancias 42-43, IVA 44-45,
+    // monotributo 46-47, integrante de sociedades 48, empleador 49, actividad de monotributo 50-51
+    // (ARCA documenta 51-52, pero en el archivo real viene a continuación del empleador).
+    const campo = (a, b) => plano(linea.slice(a, b).trim()) || null;
+    completo.push([plano(linea.slice(0, 11)), plano(denominacion.trim().replace(/\s+/g, " ")), campo(41, 43), campo(43, 45),
+      campo(45, 47), campo(47, 48), campo(48, 49), campo(49, 51)]);
+    if (completo.length >= 20000) await volcarCompleto();
     const pre = linea.slice(0, 2);
     if (pre === "30" || pre === "33" || pre === "34") {
       sociedades.push([plano(linea.slice(0, 11)), plano(denominacion.trim().replace(/\s+/g, " ")), plano(linea.slice(41, 43).trim()),
@@ -483,7 +573,19 @@ async function asignarCuits(db) {
     for (const id of parecidos) candidatos.push([id, ...datos, false]);
   }
   await volcar();
+  await volcarCompleto();
   if (!local) fs.rmSync(destino, { force: true });
+
+  await db.query("alter table arca_padron_nuevo set logged");
+  await db.query("delete from arca_padron_nuevo a using arca_padron_nuevo b where a.cuit = b.cuit and a.ctid > b.ctid");
+  await db.query("alter table arca_padron_nuevo add primary key (cuit)");
+  await db.query("analyze arca_padron_nuevo");
+  await db.query("begin");
+  await db.query("drop table if exists arca_padron");
+  await db.query("alter table arca_padron_nuevo rename to arca_padron");
+  await db.query("alter index arca_padron_nuevo_pkey rename to arca_padron_pkey");
+  await db.query("commit");
+  log(`Padrón completo: ${registros.toLocaleString("es-AR")} CUIT guardados`);
 
   // Reemplaza el padrón de sociedades por el recién leído.
   await db.query("alter table comex_padron_nuevo set logged");
@@ -498,7 +600,7 @@ async function asignarCuits(db) {
   await db.query("alter index comex_padron_nuevo_trgm rename to comex_padron_denominacion_trgm");
   await db.query("commit");
   const lectura = await db.query("select 1 from pg_roles where rolname = 'radar_lectura'");
-  if (lectura.rowCount) await db.query("grant select on comex_padron to radar_lectura");
+  if (lectura.rowCount) await db.query("grant select on comex_padron, arca_padron to radar_lectura");
   log(`Padrón: ${totalSociedades.toLocaleString("es-AR")} sociedades guardadas para buscar por nombre`);
 
   await db.query("begin");
@@ -678,6 +780,11 @@ async function continuo(db) {
     if (viejo || faltan.length > errores) {
       try { await asignarCuits(db); } catch (e) { log(`Padrón: ERROR ${e.message}`); }
     }
+    // Apócrifos: una vez por semana.
+    const apoc = await db.query("select max(cargado_en) as f from arca_apocrifos_carga");
+    if (!apoc.rows[0].f || Date.now() - new Date(apoc.rows[0].f).getTime() > 7 * 86400 * 1000) {
+      try { await cargarApocrifos(db); } catch (e) { log(`Apócrifos: ERROR ${e.message}`); }
+    }
     // El mes en curso nunca está publicado; más de un error indica un problema real.
     const horas = errores > 1 ? 1 : 12;
     log(errores > 1 ? `Quedaron ${errores} meses sin cargar. Reintento en 1 hora.` : "Al día. Próxima revisión en 12 horas.");
@@ -716,6 +823,10 @@ async function main() {
     }
     if (args[0] === "--padron") {
       await asignarCuits(db);
+      return;
+    }
+    if (args[0] === "--apocrifos") {
+      await cargarApocrifos(db);
       return;
     }
     const desde = Number(args[0]);
