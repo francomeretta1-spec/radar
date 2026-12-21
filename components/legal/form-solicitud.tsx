@@ -13,11 +13,12 @@ const OPCIONES_DATOS = [
 
 // Formulario público (sin login) para arrepentimiento, baja y derechos de datos personales.
 // Devuelve un código de solicitud en pantalla.
-export function FormSolicitud({ tipo, boton }: { tipo: TipoSolicitud; boton: string }) {
+export function FormSolicitud({ tipo, boton, motivos }: { tipo: TipoSolicitud; boton: string; motivos?: string[] }) {
+  const opciones = motivos ? OPCIONES_DATOS.filter((o) => motivos.includes(o.v)) : OPCIONES_DATOS;
   const [email, setEmail] = useState("");
   const [nombre, setNombre] = useState("");
   const [cuit, setCuit] = useState("");
-  const [motivo, setMotivo] = useState(OPCIONES_DATOS[0].v);
+  const [motivo, setMotivo] = useState(opciones[0].v);
   const [detalle, setDetalle] = useState("");
   const [enviando, setEnviando] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -62,7 +63,7 @@ export function FormSolicitud({ tipo, boton }: { tipo: TipoSolicitud; boton: str
         <div>
           <label htmlFor="motivo" className={label}>Qué querés pedir</label>
           <select id="motivo" value={motivo} onChange={(e) => setMotivo(e.target.value)} className={input}>
-            {OPCIONES_DATOS.map((o) => <option key={o.v} value={o.v}>{o.t}</option>)}
+            {opciones.map((o) => <option key={o.v} value={o.v}>{o.t}</option>)}
           </select>
         </div>
       )}

@@ -31,3 +31,17 @@ export function identificacionResponsable() {
     .filter(Boolean)
     .join(", ");
 }
+
+// Páginas legales que se listan en el pie, bajo el título "Legales".
+export const LEGALES = [
+  { href: "/terminos", label: "Términos y condiciones" },
+  { href: "/privacidad", label: "Política de privacidad" },
+  { href: "/proteccion-de-datos", label: "Protección de datos personales" },
+  { href: "/derecho-de-acceso", label: "Derecho de acceso" },
+  { href: "/actualizacion-de-datos", label: "Actualización de datos" },
+  { href: "/seguridad", label: "Seguridad de la información" },
+  { href: "/legislacion", label: "Legislación" },
+];
+
+// Ventanilla Única Federal de reclamos de defensa del consumidor.
+export const RECLAMOS_CONSUMIDOR = "https://autogestion.produccion.gob.ar/consumidores";

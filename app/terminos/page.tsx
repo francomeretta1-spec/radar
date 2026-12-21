@@ -96,7 +96,8 @@ export default function TerminosPage() {
         </li>
       </ul>
       <p>
-        Se piden desde <Link href="/mis-datos" className={enlace}>Mis datos personales</Link>
+        Se piden desde <Link href="/derecho-de-acceso" className={enlace}>Derecho de acceso</Link> y{" "}
+        <Link href="/actualizacion-de-datos" className={enlace}>Actualización de datos</Link>
         {r.email ? ` o escribiendo a ${r.email}` : ""}.
       </p>
       <p>{AVISO_LEY_25326}</p>

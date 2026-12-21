@@ -62,7 +62,9 @@ export default function PrivacidadPage() {
       <h2>7. Tus derechos</h2>
       <p>
         Cualquier persona, sea usuaria o no, puede pedir acceso a sus datos (gratis cada 6 meses), rectificación,
-        actualización o supresión, y saber a quién se le informaron sus datos crediticios en los últimos 6 meses. {r.email ? `Escribinos a ${r.email} o usá` : "Usá"} el formulario <Link href="/mis-datos" className="text-(--radar) hover:underline">Mis datos personales</Link>.
+        actualización o supresión, y saber a quién se le informaron sus datos crediticios en los últimos 6 meses. {r.email ? `Escribinos a ${r.email} o usá` : "Usá"} los formularios de{" "}
+        <Link href="/derecho-de-acceso" className="text-(--radar) hover:underline">Derecho de acceso</Link> y{" "}
+        <Link href="/actualizacion-de-datos" className="text-(--radar) hover:underline">Actualización de datos</Link>.
         Respondemos acceso en 10 días corridos y rectificación o supresión en 5 días hábiles. Si los datos provienen de una
         fuente oficial que está desactualizada, te indicaremos cuál es para que también la corrijas ahí.
       </p>
