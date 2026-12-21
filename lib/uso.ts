@@ -1,5 +1,5 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { evaluarAcceso, leerSuscripcion, MENSAJE_SIN_ACCESO } from "@/lib/suscripcion";
+import { CONTROL_DE_PLANES, evaluarAcceso, leerSuscripcion, MENSAJE_SIN_ACCESO } from "@/lib/suscripcion";
 
 // Límite de uso mensual por cliente.
 //
@@ -52,6 +52,8 @@ export async function registrarUso(
   tipo: TipoUso,
   cuit?: string
 ): Promise<ResultadoUso> {
+  if (!CONTROL_DE_PLANES) return { ok: true, usadas: 0, limite: Infinity };
+
   const [suscripcion, { data: limiteFila, error: errorLimite }] = await Promise.all([
     leerSuscripcion(supabase, userId),
     supabase

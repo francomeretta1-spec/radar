@@ -20,10 +20,18 @@ export type Acceso =
 
 const DIA_MS = 24 * 60 * 60 * 1000;
 
+// PENDIENTE PARA EL LANZAMIENTO: poner en true después de correr supabase/uso.sql.
+// Mientras está en false, toda cuenta con sesión tiene acceso sin límite (no se
+// controlan plan, prueba gratis ni cupo de consultas).
+export const CONTROL_DE_PLANES = false;
+
 export async function leerSuscripcion(
   supabase: SupabaseClient,
   userId: string
 ): Promise<{ data: Suscripcion | null; error: unknown }> {
+  if (!CONTROL_DE_PLANES) {
+    return { data: { estado: "activa", prueba_hasta: null, pagado_hasta: null }, error: null };
+  }
   const { data, error } = await supabase
     .from("suscripciones")
     .select("estado, prueba_hasta, pagado_hasta")
