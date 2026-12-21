@@ -30,7 +30,9 @@ export async function updateSession(request: NextRequest) {
   const path = request.nextUrl.pathname
   const isAuthRoute = path.startsWith('/login') || path.startsWith('/registro')
   // Página de inicio pública y su consulta de vista previa (con límite por IP).
-  const isPublic = path === '/inicio' || path === '/inicio/ejemplo' || path.startsWith('/api/publico/')
+  const isPublic = path === '/inicio' || path === '/inicio/ejemplo' || path.startsWith('/api/publico/') ||
+    // Páginas legales y solicitudes: tienen que verse sin iniciar sesión (Disposición 954/2025).
+    ['/terminos', '/privacidad', '/arrepentimiento', '/baja', '/mis-datos', '/api/solicitudes'].includes(path)
 
   if (!user && !isAuthRoute && !isPublic) {
     const url = request.nextUrl.clone()

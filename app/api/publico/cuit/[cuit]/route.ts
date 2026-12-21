@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { comexDb } from "@/lib/comex/db";
 import { ipDe, permitido } from "@/lib/publico/limite";
+import { esPersonaHumana } from "@/lib/legal";
 
 // Vista previa gratuita de un CUIT para la página de inicio (sin login):
 // nombre, estado en ARCA y si figura como importador. El informe completo
@@ -9,7 +10,7 @@ const ARCANUM_URL = process.env.ARCANUM_URL;
 const ARCANUM_API_KEY = process.env.ARCANUM_API_KEY;
 const ARCANUM_CUIT = process.env.ARCANUM_CUIT;
 
-type Vista = { cuit: string; denominacion: string | null; estado: string | null; limitada: boolean; importador: boolean | null };
+type Vista = { cuit: string; denominacion: string | null; estado: string | null; limitada: boolean; importador: boolean | null; humana?: boolean };
 const cache = new Map<string, { t: number; v: Vista }>();
 const UN_DIA = 24 * 60 * 60 * 1000;
 
@@ -26,6 +27,11 @@ function cuitValido(c: string) {
 export async function GET(request: NextRequest, { params }: { params: Promise<{ cuit: string }> }) {
   const cuit = (await params).cuit.replace(/\D/g, "");
   if (!cuitValido(cuit)) return NextResponse.json({ error: "Revisá el CUIT: tiene que tener 11 dígitos válidos." }, { status: 400 });
+
+  // Personas humanas: sin login no se muestra nada (Ley 25.326). Se invita a crear cuenta.
+  if (esPersonaHumana(cuit)) {
+    return NextResponse.json({ cuit, denominacion: null, estado: null, limitada: false, importador: null, humana: true } satisfies Vista);
+  }
 
   const enCache = cache.get(cuit);
   if (enCache && Date.now() - enCache.t < UN_DIA) return NextResponse.json(enCache.v);

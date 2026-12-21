@@ -190,6 +190,31 @@ function arcaTieneAlertaApocONoConfiable(arca: ArcaDatos | null): string | null 
   return esAlertaGrave ? texto : null;
 }
 
+// Ley 25.326, art. 26: no se informan datos de solvencia de más de 5 años, ni de más
+// de 2 años desde que la deuda se pagó. Las deudas del BCRA ya vienen con 24 meses como
+// máximo; los cheques rechazados pueden ser más viejos, así que se filtran acá.
+function filtrarChequesArt26(c: ChequesRechazados | null): ChequesRechazados | null {
+  if (!c?.causales) return c;
+  const ahora = Date.now();
+  const AÑO = 365.25 * 24 * 60 * 60 * 1000;
+  const vigente = (d: { fechaRechazo: string; fechaPago: string | null }) => {
+    const rechazo = Date.parse(d.fechaRechazo);
+    const pago = d.fechaPago ? Date.parse(d.fechaPago) : NaN;
+    if (!Number.isNaN(pago) && ahora - pago > 2 * AÑO) return false;
+    if (!Number.isNaN(rechazo) && ahora - rechazo > 5 * AÑO) return false;
+    return true;
+  };
+  const causales = c.causales
+    .map((causal) => ({
+      ...causal,
+      entidades: causal.entidades
+        .map((e) => ({ ...e, detalle: e.detalle.filter(vigente) }))
+        .filter((e) => e.detalle.length > 0),
+    }))
+    .filter((causal) => causal.entidades.length > 0);
+  return { ...c, causales };
+}
+
 export async function GET(
   request: NextRequest,
   { params }: { params: Promise<{ cuit: string }> }
@@ -310,7 +335,7 @@ export async function GET(
     bcra: {
       deudasActuales: actuales.data?.results ?? null,
       deudasHistoricas: historicas.data?.results ?? null,
-      chequesRechazados: cheques.data?.results ?? null,
+      chequesRechazados: filtrarChequesArt26(cheques.data?.results ?? null),
       errores: erroresBcra,
     },
     arca,

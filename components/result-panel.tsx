@@ -806,6 +806,11 @@ export function ResultPanel({ data, ejemplo }: { data: ConsultaCompleta; ejemplo
           Avisos: {bcra.errores.join(" · ")}
         </p>
       )}
+
+      <p className="text-xs text-(--fg-faint)">
+        Fuente: ARCA y BCRA, consultados el {new Date().toLocaleDateString("es-AR")}. Radar no garantiza la exactitud de
+        los datos ni reemplaza el análisis propio.
+      </p>
     </div>
   );
 }

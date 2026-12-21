@@ -34,9 +34,6 @@ export default function InformeEjemplo() {
       <div className="w-full max-w-4xl mx-auto px-4 sm:px-6 py-8">
         <ResultPanel data={DATOS_EJEMPLO} ejemplo={{ ia: MOSTRAR_IA ? IA_EJEMPLO : null }} />
       </div>
-      <footer className="mt-auto px-6 py-6 text-center text-xs text-(--fg-faint) border-t border-(--border)">
-        Radar · Datos de fuentes oficiales: BCRA y ARCA.
-      </footer>
     </main>
   );
 }

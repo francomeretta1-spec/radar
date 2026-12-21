@@ -308,6 +308,9 @@ export function InformeIA({ data, ejemplo }: { data: ConsultaCompleta; ejemplo?:
       {estado.tipo === "ok" && (
         <div>
           <div>{renderInforme(estado.texto)}</div>
+          <p className="mt-4 text-xs text-(--fg-faint)">
+            Generado con inteligencia artificial. Es orientativo y puede tener errores: verificá los datos antes de decidir.
+          </p>
           {!ejemplo && <button
             onClick={() => setEstado({ tipo: "listo" })}
             className="flex items-center gap-1.5 text-xs text-(--fg-muted) hover:text-(--radar) transition-colors mt-2"

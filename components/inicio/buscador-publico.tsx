@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { Search, Lock, Ship, CheckCircle2, XCircle } from "lucide-react";
 
-type Vista = { cuit: string; denominacion: string | null; estado: string | null; limitada: boolean; importador: boolean | null };
+type Vista = { cuit: string; denominacion: string | null; estado: string | null; limitada: boolean; importador: boolean | null; humana?: boolean };
 type Sugerencia = { nombre: string; cuit: string };
 
 const formatoCuit = (c: string) => `${c.slice(0, 2)}-${c.slice(2, 10)}-${c.slice(10)}`;
@@ -92,8 +92,16 @@ export function BuscadorPublico({ logueado }: { logueado: boolean }) {
       {estado === "ok" && vista && (
         <div className="mt-6 rounded-xl border border-(--border) bg-(--surface) p-6 shadow-sm">
           <p className="text-xs uppercase tracking-wider text-(--radar) font-semibold mb-1">Vista previa</p>
-          <h3 className="font-display text-2xl font-semibold text-(--fg)">{vista.denominacion ?? "Razón social no disponible"}</h3>
+          <h3 className="font-display text-2xl font-semibold text-(--fg)">
+            {vista.humana ? "Persona humana" : vista.denominacion ?? "Razón social no disponible"}
+          </h3>
           <p className="text-sm text-(--fg-muted) font-display">CUIT {formatoCuit(vista.cuit)}</p>
+
+          {vista.humana && (
+            <p className="mt-3 text-sm text-(--fg-muted)">
+              Para proteger los datos personales, la información de personas humanas se muestra solo con una cuenta.
+            </p>
+          )}
 
           <div className="mt-4 flex flex-wrap gap-2">
             {(vista.estado || vista.limitada) && (

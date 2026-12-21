@@ -76,9 +76,12 @@ export function ComexTarjeta({ cuit }: { cuit: string }) {
     <div id="comercio-exterior" className="scroll-mt-6">
       <Card eyebrow="ARCA · Comercio exterior" title="Importaciones">
         <div className="space-y-5">
-          {d.coincidencia === "posible" && (
-            <p className="text-xs text-(--fg-faint)">El nombre que publica ARCA coincide con este CUIT y con otros parecidos: tomalo como posible.</p>
-          )}
+          <p className="text-xs text-(--fg-faint)">
+            {d.coincidencia === "posible"
+              ? <><strong className="text-(--fg-muted)">Posible coincidencia.</strong> El nombre que publica ARCA coincide con este CUIT y con otros parecidos. </>
+              : <>CUIT confirmado por Radar. </>}
+            ARCA publica el importador por nombre; el CUIT es una estimación de Radar.
+          </p>
 
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
             {[

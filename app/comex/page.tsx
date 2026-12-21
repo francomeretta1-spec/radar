@@ -17,6 +17,10 @@ export default async function ComexPage() {
     <main className="flex-1 flex flex-col">
       <AppHeader email={user.email ?? ""} />
       <ComexExplorer />
+      <p className="px-6 py-4 text-center text-xs text-(--fg-faint)">
+        Fuente: ARCA, información agregada de comercio exterior. ARCA publica el importador por nombre; el CUIT que se
+        muestra junto al nombre es una estimación de Radar y puede no ser exacto.
+      </p>
     </main>
   );
 }

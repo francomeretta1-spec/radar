@@ -3,11 +3,13 @@
 import { useState } from "react";
 import Link from "next/link";
 import { createClient } from "@/lib/supabase/client";
+import { VERSION_TERMINOS } from "@/lib/legal";
 import { AuthCard, authBoton, authInput, authLabel } from "@/components/auth-card";
 
 export default function RegistroPage() {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [acepta, setAcepta] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [done, setDone] = useState(false);
@@ -21,12 +23,21 @@ export default function RegistroPage() {
       return;
     }
 
+    if (!acepta) {
+      setError("Para crear la cuenta tenés que aceptar los términos y la política de privacidad.");
+      return;
+    }
+
     setLoading(true);
     const supabase = createClient();
     const { error } = await supabase.auth.signUp({
       email,
       password,
-      options: { emailRedirectTo: `${window.location.origin}/login` },
+      options: {
+        emailRedirectTo: `${window.location.origin}/login`,
+        // Queda guardado en la cuenta qué versión de los términos aceptó y cuándo.
+        data: { terminos_version: VERSION_TERMINOS, terminos_aceptados_at: new Date().toISOString() },
+      },
     });
     setLoading(false);
 
@@ -67,6 +78,13 @@ export default function RegistroPage() {
           <label htmlFor="password" className={authLabel}>Contraseña</label>
           <input id="password" type="password" required autoComplete="new-password" value={password} onChange={(e) => setPassword(e.target.value)} className={authInput} placeholder="Mínimo 8 caracteres" />
         </div>
+        <label className="flex items-start gap-2 text-sm text-slate-600">
+          <input type="checkbox" required checked={acepta} onChange={(e) => setAcepta(e.target.checked)} className="mt-0.5 h-4 w-4 accent-(--radar)" />
+          <span>
+            Acepto los <Link href="/terminos" target="_blank" className="font-medium text-(--radar) hover:underline">términos y condiciones</Link> y
+            la <Link href="/privacidad" target="_blank" className="font-medium text-(--radar) hover:underline">política de privacidad</Link>.
+          </span>
+        </label>
         {error && <p className="text-sm text-(--danger)" role="alert">{error}</p>}
         <button type="submit" disabled={loading} className={authBoton}>{loading ? "Creando cuenta…" : "Crear cuenta"}</button>
       </form>
