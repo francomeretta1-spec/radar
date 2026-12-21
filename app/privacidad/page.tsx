@@ -67,7 +67,7 @@ export default function PrivacidadPage() {
         fuente oficial que está desactualizada, te indicaremos cuál es para que también la corrijas ahí.
       </p>
 
-      <h2>8. Aviso legal</h2>
+      <h2 id="derechos" className="scroll-mt-6">8. Aviso legal</h2>
       <p>{AVISO_LEY_25326}</p>
 
       <h2>9. Cookies</h2>

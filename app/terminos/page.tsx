@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { PaginaLegal } from "@/components/legal/pagina-legal";
-import { RESPONSABLE, FECHA_TERMINOS, identificacionResponsable } from "@/lib/legal";
+import { RESPONSABLE, FECHA_TERMINOS, AVISO_LEY_25326, identificacionResponsable } from "@/lib/legal";
 import { DIAS_PRUEBA } from "@/lib/planes";
 
 export const metadata: Metadata = { title: "Términos y condiciones · Radar" };
@@ -89,6 +89,7 @@ export default function TerminosPage() {
         Si sos titular de datos que aparecen en Radar, podés pedir acceso, corrección o supresión desde{" "}
         <Link href="/mis-datos" className="text-(--radar) hover:underline">Mis datos personales</Link>.
       </p>
+      <p>{AVISO_LEY_25326}</p>
 
       <h2>13. Propiedad intelectual</h2>
       <p>El software, el diseño y la marca Radar son de {r.titular}. Los datos de origen público pertenecen a sus fuentes.</p>

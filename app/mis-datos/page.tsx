@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { PaginaLegal } from "@/components/legal/pagina-legal";
 import { FormSolicitud } from "@/components/legal/form-solicitud";
+import { AVISO_LEY_25326 } from "@/lib/legal";
 
 export const metadata: Metadata = { title: "Mis datos personales · Radar" };
 
@@ -13,6 +14,7 @@ export default function MisDatosPage() {
         hábiles. Para confirmar que sos el titular te podemos pedir que acredites tu identidad.
       </p>
       <FormSolicitud tipo="datos" boton="Enviar solicitud" />
+      <p className="pt-4 text-xs text-(--fg-faint)">{AVISO_LEY_25326}</p>
     </PaginaLegal>
   );
 }

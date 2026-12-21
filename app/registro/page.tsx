@@ -3,7 +3,7 @@
 import { useState } from "react";
 import Link from "next/link";
 import { createClient } from "@/lib/supabase/client";
-import { VERSION_TERMINOS } from "@/lib/legal";
+import { VERSION_TERMINOS, AVISO_LEY_25326 } from "@/lib/legal";
 import { AuthCard, authBoton, authInput, authLabel } from "@/components/auth-card";
 
 export default function RegistroPage() {
@@ -91,6 +91,7 @@ export default function RegistroPage() {
       <p className="mt-6 text-center text-xs text-slate-400">
         <Link href="/inicio" className="hover:text-(--radar)">← Volver al inicio</Link>
       </p>
+      <p className="mt-4 text-[10px] leading-snug text-slate-400 text-justify">{AVISO_LEY_25326}</p>
     </AuthCard>
   );
 }
