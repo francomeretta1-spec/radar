@@ -420,7 +420,7 @@ function normalizarNombre(s) {
   return s.toUpperCase().replace(/Ñ/g, "#").replace(/^\([^)]*\)\s*/, "").replace(/\s+/g, " ").trim();
 }
 // Subirlo cuando cambia la forma de cruzar nombres con el padrón: fuerza un nuevo cruce.
-const CRUCE_VERSION = 3; // 3: además guarda el padrón de sociedades para buscar empresas por nombre
+const CRUCE_VERSION = 4; // 3: además guarda el padrón de sociedades para buscar empresas por nombre; 4: y el padrón completo (arca_padron)
 
 // Segunda llave, más tolerante: solo letras y números ("S.A." = "SA", sin espacios ni puntos).
 function compactarNombre(s) {
