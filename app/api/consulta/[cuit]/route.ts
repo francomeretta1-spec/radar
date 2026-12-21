@@ -1,6 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { registrarUso } from "@/lib/uso";
+import { comexDb } from "@/lib/comex/db";
+import { datosArcaPropios } from "@/lib/arca/base-propia";
 import type {
   ConsultaCompleta,
   DeudasActuales,
@@ -268,7 +270,21 @@ export async function GET(
   let apoc: ApocDatos | null = null;
   let apocError: string | null = null;
 
-  if (ARCANUM_URL && ARCANUM_API_KEY && ARCANUM_CUIT) {
+  // Fuente de los datos de ARCA: la base propia del VPS (archivos públicos de ARCA y del Registro
+  // Nacional de Sociedades). ARCANUM queda solo si se pide con RADAR_FUENTE_ARCA=arcanum.
+  const usarArcanum = process.env.RADAR_FUENTE_ARCA === "arcanum" && ARCANUM_URL && ARCANUM_API_KEY && ARCANUM_CUIT;
+  const db = usarArcanum ? null : comexDb();
+
+  if (db) {
+    try {
+      ({ arca, arcaError, padron13, padron13Error, apoc, apocError } = await datosArcaPropios(db, cuit));
+    } catch (e) {
+      console.error("[consulta] base propia de ARCA:", e);
+      arcaError = "no se pudo leer la base de datos de ARCA. Probá de nuevo en un rato.";
+      padron13Error = arcaError;
+      apocError = arcaError;
+    }
+  } else if (usarArcanum) {
     const headers = { "X-API-Key": ARCANUM_API_KEY };
 
     const [arcaResult, padron13Result, apocResult] = await Promise.all([
@@ -325,7 +341,7 @@ export async function GET(
       apocError = null;
     }
   } else {
-    arcaError = "Arcanum no está configurado.";
+    arcaError = "La fuente de datos de ARCA no está configurada.";
     padron13Error = arcaError;
     apocError = arcaError;
   }

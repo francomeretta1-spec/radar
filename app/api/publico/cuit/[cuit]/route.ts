@@ -6,9 +6,6 @@ import { esPersonaHumana } from "@/lib/legal";
 // Vista previa gratuita de un CUIT para la página de inicio (sin login):
 // nombre, estado en ARCA y si figura como importador. El informe completo
 // (BCRA, score, apócrifos, comercio exterior) requiere cuenta.
-const ARCANUM_URL = process.env.ARCANUM_URL;
-const ARCANUM_API_KEY = process.env.ARCANUM_API_KEY;
-const ARCANUM_CUIT = process.env.ARCANUM_CUIT;
 
 type Vista = { cuit: string; denominacion: string | null; estado: string | null; limitada: boolean; importador: boolean | null; humana?: boolean };
 const cache = new Map<string, { t: number; v: Vista }>();
@@ -41,34 +38,24 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
     return NextResponse.json({ error: "Hiciste muchas consultas seguidas. Creá una cuenta gratis para seguir consultando." }, { status: 429 });
   }
 
-  let denominacion: string | null = null, estado: string | null = null, limitada = false;
-  if (ARCANUM_URL && ARCANUM_API_KEY && ARCANUM_CUIT) {
-    try {
-      const r = await fetch(`${ARCANUM_URL}/api/padron/a5/${cuit}?cuit=${ARCANUM_CUIT}`, {
-        headers: { "X-API-Key": ARCANUM_API_KEY }, cache: "no-store", signal: AbortSignal.timeout(10000),
-      });
-      if (r.ok) {
-        const b = await r.json();
-        const g = b?.datos?.datosGenerales;
-        denominacion = g?.razonSocial || [g?.nombre, g?.apellido].filter(Boolean).join(" ") || null;
-        estado = g?.estadoClave ?? null;
-        limitada = Array.isArray(b?.datos?.errorConstancia?.error) && b.datos.errorConstancia.error.length > 0;
-      }
-    } catch { /* sin datos de ARCA */ }
-  }
-
+  let denominacion: string | null = null, estado: string | null = null;
+  const limitada = false;
   let importador: boolean | null = null;
   const db = comexDb();
   if (db) {
     try {
-      const q = await db.query<{ nombre: string }>("select nombre from comex_importador where cuit = $1 limit 1", [cuit]);
-      importador = q.rows.length > 0;
-      // Si ARCA no respondió, sirven de referencia el padrón o el nombre publicado como importador.
-      if (!denominacion) {
-        const p = await db.query<{ denominacion: string }>("select denominacion from comex_padron where cuit = $1", [cuit]).catch(() => ({ rows: [] as { denominacion: string }[] }));
-        denominacion = p.rows[0]?.denominacion ?? (q.rows[0] ? q.rows[0].nombre.replace(/#/g, "Ñ") : null);
-      }
-    } catch { /* base de comercio exterior no disponible */ }
+      // Base propia: Registro Nacional de Sociedades (razón social completa) y padrón de ARCA.
+      const [soc, pad, imp] = await Promise.all([
+        db.query<{ razon_social: string | null }>("select razon_social from arca_sociedad where cuit = $1", [cuit]).catch(() => ({ rows: [] as { razon_social: string | null }[] })),
+        db.query<{ denominacion: string; activo: boolean }>(
+          `select denominacion, (ganancias in ('AC','AN','EX','XN') or iva in ('AC','AN','EX','XN') or coalesce(monotributo,'NI') <> 'NI' or empleador = 'S') activo
+           from arca_padron where cuit = $1`, [cuit]).catch(() => ({ rows: [] as { denominacion: string; activo: boolean }[] })),
+        db.query<{ nombre: string }>("select nombre from comex_importador where cuit = $1 limit 1", [cuit]),
+      ]);
+      denominacion = soc.rows[0]?.razon_social || pad.rows[0]?.denominacion || (imp.rows[0] ? imp.rows[0].nombre.replace(/#/g, "Ñ") : null);
+      estado = pad.rows[0]?.activo ? "ACTIVO" : null;
+      importador = imp.rows.length > 0;
+    } catch { /* base no disponible */ }
   }
 
   if (!denominacion && !estado && !limitada && !importador) {
