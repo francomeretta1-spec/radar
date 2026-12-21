@@ -72,13 +72,13 @@ export async function POST(req: NextRequest) {
   });
   if (error) {
     console.error("[solicitudes] Error guardando:", error);
-    return NextResponse.json({ error: `No se pudo registrar la solicitud. Escribinos a ${RESPONSABLE.email}.` }, { status: 503 });
+    return NextResponse.json({ error: RESPONSABLE.email ? `No se pudo registrar la solicitud. Escribinos a ${RESPONSABLE.email}.` : "No se pudo registrar la solicitud. Probá de nuevo en un rato." }, { status: 503 });
   }
 
   const resumen = `${TITULO[tipo]}${motivo ? ` (${motivo})` : ""}\nCódigo: ${codigo}\nNombre: ${nombre}\nMail: ${email}${cuit ? `\nCUIT: ${cuit}` : ""}${detalle ? `\nComentario: ${detalle}` : ""}`;
   await Promise.all([
     enviarMail(email, `Radar: recibimos tu solicitud ${codigo}`,
-      `Hola ${nombre}:\n\nRecibimos tu ${TITULO[tipo].toLowerCase()}. Tu código es ${codigo}.\nTe vamos a responder a este mail.\n\nRadar\n${RESPONSABLE.email}`),
+      `Hola ${nombre}:\n\nRecibimos tu ${TITULO[tipo].toLowerCase()}. Tu código es ${codigo}.\nTe vamos a responder a este mail.\n\nRadar`),
     process.env.RADAR_MAIL_AVISOS ? enviarMail(process.env.RADAR_MAIL_AVISOS, `Nueva ${TITULO[tipo].toLowerCase()} ${codigo}`, resumen) : null,
   ]);
 

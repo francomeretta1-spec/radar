@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { PaginaLegal } from "@/components/legal/pagina-legal";
-import { RESPONSABLE, FECHA_TERMINOS } from "@/lib/legal";
+import { RESPONSABLE, FECHA_TERMINOS, identificacionResponsable } from "@/lib/legal";
 import { DIAS_PRUEBA } from "@/lib/planes";
 
 export const metadata: Metadata = { title: "Términos y condiciones · Radar" };
@@ -12,7 +12,7 @@ export default function TerminosPage() {
     <PaginaLegal titulo="Términos y condiciones de uso" subtitulo={`Última actualización: ${FECHA_TERMINOS}`}>
       <h2>1. Quiénes somos</h2>
       <p>
-        Radar es un servicio prestado por {r.titular}, CUIT {r.cuit}, con domicilio en {r.domicilio}, correo {r.email}{" "}
+        Radar es un servicio prestado por {identificacionResponsable()}{" "}
         (&quot;Radar&quot;, &quot;nosotros&quot;). Al crear una cuenta o usar el sitio aceptás estos términos.
       </p>
 
@@ -98,7 +98,7 @@ export default function TerminosPage() {
 
       <h2>15. Ley y jurisdicción</h2>
       <p>
-        Se aplica la ley argentina. Para clientes empresa, son competentes los tribunales ordinarios de {r.ciudad}. Los
+        Se aplica la ley argentina. Para clientes empresa, son competentes los tribunales ordinarios {r.ciudad ? `de ${r.ciudad}` : "que correspondan"}. Los
         consumidores pueden reclamar ante los tribunales de su domicilio y ante la autoridad de defensa del consumidor
         (Ventanilla Federal de Reclamos).
       </p>

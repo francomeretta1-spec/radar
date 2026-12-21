@@ -1,12 +1,12 @@
 // Datos del responsable de Radar que se muestran en el pie, los términos y la privacidad.
-// Completar antes de lanzar. Lo que esté entre corchetes se ve tal cual en el sitio.
+// Los campos vacíos no se muestran en el sitio; completarlos antes de cobrar.
 export const RESPONSABLE = {
-  titular: "[Nombre y apellido o razón social]",
-  cuit: "[CUIT]",
-  domicilio: "[Domicilio]",
-  email: "[mail de contacto]",
+  titular: "Radar",
+  cuit: "",
+  domicilio: "",
+  email: "",
   // Ciudad de los tribunales para clientes empresa.
-  ciudad: "[Ciudad]",
+  ciudad: "",
   // Número que da la AAIP al inscribir la base. Vacío = todavía en trámite.
   inscripcionAAIP: "",
   // Horario del canal de atención (lo pide la Disposición 954/2025).
@@ -23,3 +23,11 @@ export const AVISO_LEY_25326 =
 
 // CUIT de persona humana (20, 23, 24, 27) o de persona jurídica (30, 33, 34).
 export const esPersonaHumana = (cuit: string) => /^(20|23|24|27)/.test(cuit);
+
+// "Radar, CUIT ..., con domicilio en ..., correo ...", solo con los datos cargados.
+export function identificacionResponsable() {
+  const r = RESPONSABLE;
+  return [r.titular, r.cuit && `CUIT ${r.cuit}`, r.domicilio && `con domicilio en ${r.domicilio}`, r.email && `correo ${r.email}`]
+    .filter(Boolean)
+    .join(", ");
+}

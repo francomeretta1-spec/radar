@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { PaginaLegal } from "@/components/legal/pagina-legal";
-import { RESPONSABLE, FECHA_TERMINOS, AVISO_LEY_25326 } from "@/lib/legal";
+import { RESPONSABLE, FECHA_TERMINOS, AVISO_LEY_25326, identificacionResponsable } from "@/lib/legal";
 
 export const metadata: Metadata = { title: "Política de privacidad · Radar" };
 
@@ -15,7 +15,7 @@ export default function PrivacidadPage() {
 
       <h2>1. Responsable</h2>
       <p>
-        El responsable de las bases de datos de Radar es {r.titular}, CUIT {r.cuit}, domicilio {r.domicilio}, correo {r.email}.{" "}
+        El responsable de las bases de datos de Radar es {identificacionResponsable()}.{" "}
         {r.inscripcionAAIP
           ? `Las bases están inscriptas en el Registro Nacional de Bases de Datos de la Agencia de Acceso a la Información Pública con el número ${r.inscripcionAAIP}.`
           : "La inscripción de las bases en el Registro Nacional de Bases de Datos de la Agencia de Acceso a la Información Pública está en trámite."}
@@ -62,8 +62,7 @@ export default function PrivacidadPage() {
       <h2>7. Tus derechos</h2>
       <p>
         Cualquier persona, sea usuaria o no, puede pedir acceso a sus datos (gratis cada 6 meses), rectificación,
-        actualización o supresión, y saber a quién se le informaron sus datos crediticios en los últimos 6 meses. Escribinos a{" "}
-        {r.email} o usá el formulario <Link href="/mis-datos" className="text-(--radar) hover:underline">Mis datos personales</Link>.
+        actualización o supresión, y saber a quién se le informaron sus datos crediticios en los últimos 6 meses. {r.email ? `Escribinos a ${r.email} o usá` : "Usá"} el formulario <Link href="/mis-datos" className="text-(--radar) hover:underline">Mis datos personales</Link>.
         Respondemos acceso en 10 días corridos y rectificación o supresión en 5 días hábiles. Si los datos provienen de una
         fuente oficial que está desactualizada, te indicaremos cuál es para que también la corrijas ahí.
       </p>

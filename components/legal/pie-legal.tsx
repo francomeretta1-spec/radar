@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { RESPONSABLE, AVISO_LEY_25326 } from "@/lib/legal";
+import { RESPONSABLE, AVISO_LEY_25326, identificacionResponsable } from "@/lib/legal";
 
 // Pie de todas las páginas: términos, privacidad, botones de arrepentimiento y de baja
 // (visibles sin iniciar sesión, Disposición 954/2025), datos del responsable y aviso de la Ley 25.326.
@@ -16,8 +16,8 @@ export function PieLegal() {
           <Link href="/baja" className="font-semibold text-(--fg) hover:text-(--radar) hover:underline">Baja del servicio</Link>
         </nav>
         <p>
-          Radar · Datos de fuentes oficiales: BCRA y ARCA. Responsable: {RESPONSABLE.titular}, CUIT {RESPONSABLE.cuit},{" "}
-          {RESPONSABLE.domicilio}. Contacto: {RESPONSABLE.email} ({RESPONSABLE.horario}).
+          Radar · Datos de fuentes oficiales: BCRA y ARCA. Responsable: {identificacionResponsable()}.
+          {RESPONSABLE.email && ` Atención: ${RESPONSABLE.horario}.`}
         </p>
         <p className="max-w-3xl mx-auto leading-relaxed">{AVISO_LEY_25326}</p>
       </div>
