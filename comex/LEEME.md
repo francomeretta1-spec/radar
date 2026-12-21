@@ -93,5 +93,12 @@ los web services de ARCA:
   fecha de publicación y descripción). Se recarga una vez por semana (`node cargar.mjs --apocrifos`).
   Fuente: "Descargar listado completo" en https://servicioscf.afip.gob.ar/Facturacion/facturasApocrifas/default.aspx
 
+- `arca_sociedad` y `arca_sociedad_actividad`: Registro Nacional de Sociedades (≈1,3 millones de
+  personas jurídicas): razón social completa, tipo societario, fecha de contrato, domicilio fiscal
+  y actividades activas (principal y secundarias). Se carga cuando el Ministerio de Justicia publica
+  un archivo nuevo, una vez por mes (`node cargar.mjs --sociedades`).
+  Fuente: https://datos.jus.gob.ar/dataset/registro-nacional-de-sociedades
+
 Para cargarlos desde archivos ya bajados: `COMEX_PADRON_ARCHIVO=apellidoNombreDenominacion.zip` y
-`COMEX_APOC_ARCHIVO=FacturasApocrifas.zip`. El padrón completo ocupa ≈700 MB en la base.
+`COMEX_APOC_ARCHIVO=FacturasApocrifas.zip` y `COMEX_RNS_ARCHIVO=registro-nacional-sociedades-AAAA.zip`.
+En la base ocupan ≈700 MB el padrón completo y ≈530 MB las sociedades.

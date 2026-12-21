@@ -292,3 +292,36 @@ create table if not exists arca_apocrifos_carga (
   cargado_en timestamptz not null default now(),
   registros integer not null
 );
+
+-- Registro Nacional de Sociedades (Ministerio de Justicia, con datos de ARCA): domicilio fiscal,
+-- tipo societario, fecha de contrato y actividades activas de cada persona jurídica.
+-- Se recarga cuando se publica un archivo nuevo (cargar.mjs --sociedades).
+create table if not exists arca_sociedad (
+  cuit text primary key,
+  razon_social text,
+  fecha_contrato date,
+  tipo_societario text,
+  actualizado date,
+  provincia text,
+  localidad text,
+  calle text,
+  numero text,
+  piso text,
+  departamento text,
+  cp text,
+  estado_domicilio text
+);
+create table if not exists arca_sociedad_actividad (
+  cuit text not null,
+  codigo text not null,
+  descripcion text,
+  orden integer  -- 0 monotributo, 1 principal, 2 en adelante secundarias
+);
+create index if not exists arca_sociedad_actividad_cuit on arca_sociedad_actividad (cuit);
+create table if not exists arca_sociedades_carga (
+  id serial primary key,
+  cargado_en timestamptz not null default now(),
+  origen text not null,
+  modificado text not null,
+  sociedades integer not null
+);

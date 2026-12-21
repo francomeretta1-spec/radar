@@ -10,11 +10,12 @@
 //   node comex/cargar.mjs --padron                asigna CUIT a los importadores con el padrón de ARCA
 //                                                 y guarda el padrón completo (arca_padron)
 //   node comex/cargar.mjs --apocrifos             carga la base de facturas apócrifas de ARCA (arca_apocrifos)
+//   node comex/cargar.mjs --sociedades            carga el Registro Nacional de Sociedades (arca_sociedad)
 //   node comex/cargar.mjs --continuo              carga todos los meses que falten desde COMEX_DESDE
 //                                                 (por defecto 201702) y vuelve a revisar cada 12 horas;
 //                                                 una vez por semana recarga los últimos 3 meses si ARCA los cambió
 //
-// Archivos ya descargados (opcional): COMEX_PADRON_ARCHIVO y COMEX_APOC_ARCHIVO.
+// Archivos ya descargados (opcional): COMEX_PADRON_ARCHIVO, COMEX_APOC_ARCHIVO y COMEX_RNS_ARCHIVO.
 // Variables: COMEX_DATABASE_URL (obligatoria), COMEX_GUARDAR_ZIP (carpeta donde guardar los ZIP
 // originales, opcional), COMEX_DESDE (AAAAMM, para --continuo).
 // Para ahorrar disco: COMEX_IMPUESTOS=total guarda solo el total de impuestos de cada ítem en vez del
@@ -492,6 +493,124 @@ async function cargarApocrifos(db) {
   log(`Apócrifos: ${filas.size.toLocaleString("es-AR")} CUIT (${Math.round((Date.now() - t0) / 1000)} s)`);
 }
 
+// ---------- Registro Nacional de Sociedades (Ministerio de Justicia, datos de ARCA) ----------
+
+// Catálogo de datos abiertos: el recurso "registro-nacional-sociedades-AAAA.zip" del año más reciente
+// trae la foto completa del mes (un renglón por actividad de cada sociedad).
+const URL_RNS_API = "https://datos.jus.gob.ar/api/3/action/package_show?id=registro-nacional-de-sociedades";
+
+// Separa un renglón CSV (comillas dobles con "" para escapar).
+function camposCsv(linea) {
+  const out = [];
+  let actual = "", comillas = false;
+  for (let i = 0; i < linea.length; i++) {
+    const c = linea[i];
+    if (comillas) {
+      if (c === '"') {
+        if (linea[i + 1] === '"') { actual += '"'; i++; } else comillas = false;
+      } else actual += c;
+    } else if (c === '"') comillas = true;
+    else if (c === ",") { out.push(actual); actual = ""; }
+    else actual += c;
+  }
+  out.push(actual);
+  return out;
+}
+
+// "1912-04-30-00:00" -> "1912-04-30"
+const fechaRns = (s) => (/^\d{4}-\d{2}-\d{2}/.exec(s ?? "")?.[0]) ?? null;
+
+async function cargarSociedades(db, forzar = false) {
+  const t0 = Date.now();
+  let origen = process.env.COMEX_RNS_ARCHIVO;
+  let modificado = "local";
+  if (!origen) {
+    const r = await fetch(URL_RNS_API, { signal: AbortSignal.timeout(60000) });
+    if (!r.ok) throw new Error(`datos.jus.gob.ar respondió ${r.status}`);
+    const recursos = (await r.json())?.result?.resources ?? [];
+    const anuales = recursos
+      .map((x) => ({ url: x.url, mod: x.last_modified || x.created, anio: Number(/registro-nacional-sociedades-(\d{4})\.zip$/.exec(x.url ?? "")?.[1]) }))
+      .filter((x) => x.anio)
+      .sort((a, b) => b.anio - a.anio);
+    if (!anuales.length) throw new Error("no se encontró el archivo anual del Registro Nacional de Sociedades");
+    origen = anuales[0].url;
+    modificado = String(anuales[0].mod);
+    if (!forzar) {
+      const ya = await db.query("select 1 from arca_sociedades_carga where origen = $1 and modificado = $2", [origen, modificado]);
+      if (ya.rowCount) { log("Sociedades: sin novedades"); return; }
+    }
+  }
+  let destino = origen;
+  if (/^https?:/.test(origen)) {
+    destino = path.join(os.tmpdir(), "rns.zip");
+    const res = await fetch(origen, { signal: AbortSignal.timeout(30 * 60 * 1000) });
+    if (!res.ok || !res.body) throw new Error(`datos.jus.gob.ar respondió ${res.status} al bajar el archivo`);
+    await pipeline(Readable.fromWeb(res.body), fs.createWriteStream(destino));
+  }
+  const zip = await abrirZip(destino);
+  const archivo = zip.nombres.filter((n) => n.endsWith(".csv")).sort().pop();
+  if (!archivo) throw new Error("el ZIP del Registro Nacional de Sociedades no trae un CSV");
+
+  await db.query("drop table if exists arca_sociedad_nuevo; drop table if exists arca_sociedad_actividad_nuevo");
+  await db.query(`create unlogged table arca_sociedad_nuevo (cuit text, razon_social text, fecha_contrato date, tipo_societario text,
+    actualizado date, provincia text, localidad text, calle text, numero text, piso text, departamento text, cp text, estado_domicilio text)`);
+  await db.query("create unlogged table arca_sociedad_actividad_nuevo (cuit text, codigo text, descripcion text, orden integer)");
+  let soc = [], act = [];
+  const vistos = new Set();
+  const volcar = async () => {
+    const s = soc, a = act;
+    soc = []; act = [];
+    if (s.length) await db.query(`insert into arca_sociedad_nuevo select * from unnest($1::text[], $2::text[], $3::date[], $4::text[], $5::date[],
+      $6::text[], $7::text[], $8::text[], $9::text[], $10::text[], $11::text[], $12::text[], $13::text[])`,
+      [...Array(13).keys()].map((c) => s.map((f) => f[c])));
+    if (a.length) await db.query("insert into arca_sociedad_actividad_nuevo select * from unnest($1::text[], $2::text[], $3::text[], $4::int[])",
+      [0, 1, 2, 3].map((c) => a.map((f) => f[c])));
+  };
+  const rl = readline.createInterface({ input: (await zip.abrir(archivo)).setEncoding("utf8"), crlfDelay: Infinity });
+  let col = null, renglones = 0;
+  for await (const linea of rl) {
+    if (!col) {
+      col = Object.fromEntries(camposCsv(linea.replace(/^\uFEFF/, "")).map((n, i) => [n.trim(), i]));
+      if (col.cuit === undefined || col.actividad_codigo === undefined) throw new Error("el CSV del Registro Nacional de Sociedades cambió de formato");
+      continue;
+    }
+    const f = camposCsv(linea);
+    const v = (n) => (f[col[n]] ?? "").trim() || null;
+    const cuit = v("cuit");
+    if (!/^\d{11}$/.test(cuit ?? "")) continue;
+    renglones++;
+    if (!vistos.has(cuit)) {
+      vistos.add(cuit);
+      soc.push([cuit, v("razon_social"), fechaRns(v("fecha_hora_contrato_social")), v("tipo_societario"), fechaRns(v("fecha_hora_actualizacion")),
+        v("dom_fiscal_provincia"), v("dom_fiscal_localidad"), v("dom_fiscal_calle"), v("dom_fiscal_numero"), v("dom_fiscal_piso"),
+        v("dom_fiscal_departamento"), v("dom_fiscal_cp"), v("dom_fiscal_estado_domicilio")]);
+    }
+    // Solo actividades activas (las dadas de baja vienen como BD).
+    if (v("actividad_codigo") && v("actividad_estado") === "AC") {
+      act.push([cuit, v("actividad_codigo"), v("actividad_descripcion"), Number(v("actividad_orden") ?? 1)]);
+    }
+    if (soc.length + act.length >= 20000) await volcar();
+  }
+  await volcar();
+  if (destino !== origen) fs.rmSync(destino, { force: true });
+  if (vistos.size < 10000) throw new Error(`el Registro Nacional de Sociedades trajo solo ${vistos.size} sociedades; se mantiene el anterior`);
+
+  await db.query("alter table arca_sociedad_nuevo set logged; alter table arca_sociedad_actividad_nuevo set logged");
+  await db.query("alter table arca_sociedad_nuevo add primary key (cuit)");
+  await db.query("create index arca_sociedad_actividad_nuevo_cuit on arca_sociedad_actividad_nuevo (cuit)");
+  await db.query("begin");
+  await db.query("drop table if exists arca_sociedad; drop table if exists arca_sociedad_actividad");
+  await db.query("alter table arca_sociedad_nuevo rename to arca_sociedad");
+  await db.query("alter index arca_sociedad_nuevo_pkey rename to arca_sociedad_pkey");
+  await db.query("alter table arca_sociedad_actividad_nuevo rename to arca_sociedad_actividad");
+  await db.query("alter index arca_sociedad_actividad_nuevo_cuit rename to arca_sociedad_actividad_cuit");
+  await db.query("insert into arca_sociedades_carga (origen, modificado, sociedades) values ($1, $2, $3)", [origen, modificado, vistos.size]);
+  await db.query("commit");
+  const lectura = await db.query("select 1 from pg_roles where rolname = 'radar_lectura'");
+  if (lectura.rowCount) await db.query("grant select on arca_sociedad, arca_sociedad_actividad to radar_lectura");
+  log(`Sociedades: ${vistos.size.toLocaleString("es-AR")} sociedades, ${renglones.toLocaleString("es-AR")} renglones (${Math.round((Date.now() - t0) / 1000)} s)`);
+}
+
 async function asignarCuits(db) {
   const t0 = Date.now();
   const { rows } = await db.query("select id, nombre from comex_importador");
@@ -780,6 +899,9 @@ async function continuo(db) {
     if (viejo || faltan.length > errores) {
       try { await asignarCuits(db); } catch (e) { log(`Padrón: ERROR ${e.message}`); }
     }
+    // Registro Nacional de Sociedades: se publica una vez por mes; se revisa en cada vuelta y
+    // solo se carga si el archivo cambió.
+    try { await cargarSociedades(db); } catch (e) { log(`Sociedades: ERROR ${e.message}`); }
     // Apócrifos: una vez por semana.
     const apoc = await db.query("select max(cargado_en) as f from arca_apocrifos_carga");
     if (!apoc.rows[0].f || Date.now() - new Date(apoc.rows[0].f).getTime() > 7 * 86400 * 1000) {
@@ -823,6 +945,10 @@ async function main() {
     }
     if (args[0] === "--padron") {
       await asignarCuits(db);
+      return;
+    }
+    if (args[0] === "--sociedades") {
+      await cargarSociedades(db, true);
       return;
     }
     if (args[0] === "--apocrifos") {
