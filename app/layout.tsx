@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import "./globals.css";
+import { PieLegal } from "@/components/legal/pie-legal";
 
 export const metadata: Metadata = {
   title: "Radar — Consulta de situación fiscal y crediticia",
@@ -13,7 +14,10 @@ export default function RootLayout({
 }>) {
   return (
     <html lang="es" className="h-full antialiased">
-      <body className="min-h-full flex flex-col">{children}</body>
+      <body className="min-h-full flex flex-col">
+        {children}
+        <PieLegal />
+      </body>
     </html>
   );
 }

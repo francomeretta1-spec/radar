@@ -1,0 +1,12 @@
+{
+  "name": "radar-comex-carga",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "continuo": "node cargar.mjs --continuo"
+  },
+  "dependencies": {
+    "pg": "^8.23.1",
+    "yauzl": "^3.4.0"
+  }
+}

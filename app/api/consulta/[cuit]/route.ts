@@ -1,5 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
+import { registrarUso } from "@/lib/uso";
+import { comexDb } from "@/lib/comex/db";
+import { datosArcaPropios } from "@/lib/arca/base-propia";
 import type {
   ConsultaCompleta,
   DeudasActuales,
@@ -189,6 +192,31 @@ function arcaTieneAlertaApocONoConfiable(arca: ArcaDatos | null): string | null 
   return esAlertaGrave ? texto : null;
 }
 
+// Ley 25.326, art. 26: no se informan datos de solvencia de más de 5 años, ni de más
+// de 2 años desde que la deuda se pagó. Las deudas del BCRA ya vienen con 24 meses como
+// máximo; los cheques rechazados pueden ser más viejos, así que se filtran acá.
+function filtrarChequesArt26(c: ChequesRechazados | null): ChequesRechazados | null {
+  if (!c?.causales) return c;
+  const ahora = Date.now();
+  const AÑO = 365.25 * 24 * 60 * 60 * 1000;
+  const vigente = (d: { fechaRechazo: string; fechaPago: string | null }) => {
+    const rechazo = Date.parse(d.fechaRechazo);
+    const pago = d.fechaPago ? Date.parse(d.fechaPago) : NaN;
+    if (!Number.isNaN(pago) && ahora - pago > 2 * AÑO) return false;
+    if (!Number.isNaN(rechazo) && ahora - rechazo > 5 * AÑO) return false;
+    return true;
+  };
+  const causales = c.causales
+    .map((causal) => ({
+      ...causal,
+      entidades: causal.entidades
+        .map((e) => ({ ...e, detalle: e.detalle.filter(vigente) }))
+        .filter((e) => e.detalle.length > 0),
+    }))
+    .filter((causal) => causal.entidades.length > 0);
+  return { ...c, causales };
+}
+
 export async function GET(
   request: NextRequest,
   { params }: { params: Promise<{ cuit: string }> }
@@ -210,6 +238,11 @@ export async function GET(
       { error: "El CUIT debe tener 11 dígitos." },
       { status: 400 }
     );
+  }
+
+  const uso = await registrarUso(supabase, user.id, "consulta", cuit);
+  if (!uso.ok) {
+    return NextResponse.json({ error: uso.error }, { status: uso.status });
   }
 
   const erroresBcra: string[] = [];
@@ -237,7 +270,21 @@ export async function GET(
   let apoc: ApocDatos | null = null;
   let apocError: string | null = null;
 
-  if (ARCANUM_URL && ARCANUM_API_KEY && ARCANUM_CUIT) {
+  // Fuente de los datos de ARCA: la base propia del VPS (archivos públicos de ARCA y del Registro
+  // Nacional de Sociedades). ARCANUM queda solo si se pide con RADAR_FUENTE_ARCA=arcanum.
+  const usarArcanum = process.env.RADAR_FUENTE_ARCA === "arcanum" && ARCANUM_URL && ARCANUM_API_KEY && ARCANUM_CUIT;
+  const db = usarArcanum ? null : comexDb();
+
+  if (db) {
+    try {
+      ({ arca, arcaError, padron13, padron13Error, apoc, apocError } = await datosArcaPropios(db, cuit));
+    } catch (e) {
+      console.error("[consulta] base propia de ARCA:", e);
+      arcaError = "no se pudo leer la base de datos de ARCA. Probá de nuevo en un rato.";
+      padron13Error = arcaError;
+      apocError = arcaError;
+    }
+  } else if (usarArcanum) {
     const headers = { "X-API-Key": ARCANUM_API_KEY };
 
     const [arcaResult, padron13Result, apocResult] = await Promise.all([
@@ -294,7 +341,7 @@ export async function GET(
       apocError = null;
     }
   } else {
-    arcaError = "Arcanum no está configurado.";
+    arcaError = "La fuente de datos de ARCA no está configurada.";
     padron13Error = arcaError;
     apocError = arcaError;
   }
@@ -304,7 +351,7 @@ export async function GET(
     bcra: {
       deudasActuales: actuales.data?.results ?? null,
       deudasHistoricas: historicas.data?.results ?? null,
-      chequesRechazados: cheques.data?.results ?? null,
+      chequesRechazados: filtrarChequesArt26(cheques.data?.results ?? null),
       errores: erroresBcra,
     },
     arca,

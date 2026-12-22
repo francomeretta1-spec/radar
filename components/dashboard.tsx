@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { CuitSearch } from "@/components/cuit-search";
 import { ScanningLoader } from "@/components/scanning-loader";
 import { ResultPanel } from "@/components/result-panel";
@@ -16,6 +16,13 @@ type Estado =
 
 export function Dashboard() {
   const [estado, setEstado] = useState<Estado>({ tipo: "idle" });
+
+  // /?cuit=XXXXXXXXXXX (desde la página de inicio) abre directamente ese informe.
+  useEffect(() => {
+    const cuit = new URLSearchParams(window.location.search).get("cuit")?.replace(/\D/g, "");
+    if (cuit && cuit.length === 11) handleSearch(cuit);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   async function handleSearch(cuit: string) {
     setEstado({ tipo: "loading", cuit: formatoCuit(cuit) });

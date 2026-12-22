@@ -1,0 +1,310 @@
+codigo;nombre
+101;Burkina Faso
+102;Argelia
+103;Botswana
+104;Burundi
+105;Camerun
+107;Rep. Centroafricana.
+108;Congo
+109;Rep. Democrat.del Congo Ex Zaire
+110;Costa de Marfil
+111;Chad
+112;Benin
+113;Egipto
+115;Gabon
+116;Gambia
+117;Ghana
+118;Guinea
+119;Guinea Ecuatorial
+120;Kenya
+121;Lesotho
+122;Liberia
+123;Libia
+124;Madagascar
+125;Malawi
+126;Mali
+127;Marruecos
+128;Mauricio
+129;Mauritania
+130;Niger
+131;Nigeria
+132;Zimbabwe
+133;Rwanda
+134;Senegal
+135;Sierra Leona
+136;Somalia
+137;Swazilandia
+139;Tanzania
+140;Togo
+141;Túnez
+142;Uganda
+144;Zambia
+145;Territ.vinculados Al R Unido
+146;Territ.vinculados A España
+147;Territ.vinculados A Francia
+149;Angola
+150;Cabo Verde
+151;Mozambique
+152;Seychelles
+153;Djibouti
+155;Comoras
+156;Guinea Bissau
+157;Sto.tome y Principe
+158;Namibia
+159;Sudáfrica
+160;Eritrea
+161;Etiopia
+162;Sudan
+163;Sudan del Sur
+197;Resto (africa)
+198;Indeterminado (africa)
+200;Argentina
+201;Barbados
+202;Bolivia
+203;Brasil
+204;Canadá
+205;Colombia
+206;Costa Rica
+207;Cuba
+208;Chile
+209;República Dominicana
+210;Ecuador
+211;El Salvador
+212;Estados Unidos
+213;Guatemala
+214;Guyana
+215;Haití
+216;Honduras
+217;Jamaica
+218;México
+219;Nicaragua
+220;Panamá
+221;Paraguay
+222;Perú
+223;Puerto Rico
+224;Trinidad y Tobago
+225;Uruguay
+226;Venezuela
+227;Territ.vinculado Al R.unido
+228;Ter.vinculados A Dinamarca
+229;Territ.vinculados A Francia Americ.
+230;Territ. Holandeses
+231;Ter.vinculados A Estados Unidos
+232;Suriname
+233;Dominica
+234;Santa Lucia
+235;San Vicente y las Granadinas
+236;Belice
+237;Antigua y Barbuda
+238;S.cristobal y Nevis
+239;Bahamas
+240;Granada
+241;Antillas Holandesas
+242;Aruba
+243;Bonaire
+244;Curazao
+245;San Martin (parte holandesa)
+250;Aae Tierra del Fuego - Argentina
+251;Zf la Plata - Argentina
+252;Zf Justo Daract - Argentina
+253;Zf Río Gallegos - Argentina
+254;Islas Malvinas - Argentina
+255;Zf Tucumán - Argentina
+256;Zf Córdoba - Argentina
+257;Zf Mendoza - Argentina
+258;Zf General Pico - Argentina
+259;Zf Comodoro Rivadavia - Argentina
+260;Zf Iquique
+261;Zf Punta Arenas
+262;Zf Salta - Argentina
+263;Zf Paso de los Libres - Argentina
+264;Zf Puerto Iguazú - Argentina
+265;Sector Antartico Arg.
+266;Zf Coronel Rosales - Argentina
+267;Zf Concepción del Uruguay - Argentina
+268;Zf Villa Constitución - Argentina
+269;Zf Puerto Galván - Argentina
+270;Zf Colón - República de Panamá
+271;Zf Winner (sta. C. de la sierra) - Bolivia
+272;Zf Pacifico
+273;Zf Coyol Alajuela
+274;Zf Perico
+280;Zf Colonia - Uruguay
+281;Zf Florida - Uruguay
+282;Zf Libertad - Uruguay
+283;Zf Zonamerica - Uruguay
+284;Zf Nueva Helvecia - Uruguay
+285;Zf Nueva Palmira - Uruguay
+286;Zona Franca Río Negro (Uruguay)
+287;Zf Rivera - Uruguay
+288;Zf San José - Uruguay
+289;Zona Franca Punta Pereira (Uruguay)
+290;Zf Parque de las Ciencias
+291;Zf Manaos - Brasil
+295;Mar Arg Zona Eco.ex
+296;Rios Arg Naveg Inter
+297;Resto America
+298;Indeterminado (america)
+301;Afganistan
+302;Arabia Saudita
+303;Bahrein
+304;Myanmar (ex-birmania)
+305;Butan
+306;Cambodya (ex-kampuche)
+307;Sri Lanka
+308;Corea Democratica
+309;Corea del Sur
+310;China
+312;Filipinas
+313;Taiwán
+315;India
+316;Indonesia
+317;Irak
+318;Irán
+319;Israel
+320;Japón
+321;Jordania
+322;Qatar
+323;Kuwait
+324;Laos
+325;Líbano
+326;Malasia
+327;Maldivas Islas
+328;Oman
+329;Mongolia
+330;Nepal
+331;Emiratos Arabes Unidos
+332;Pakistán
+333;Singapur
+334;Siria
+335;Thailandia
+337;Vietnam
+341;Hong Kong
+344;Macao
+345;Bangladés
+346;Brunei
+348;Republica de Yemen
+349;Armenia
+350;Azerbaijan
+351;Georgia
+352;Kazajistán
+353;Kirguizistan
+354;Tayikistan
+355;Turkmenistan
+356;Uzbekistan
+357;Estado de Palestina
+358;Republica Democratica de Timor Oriental
+397;Resto de Asia
+398;Indet.(asia)
+401;Albania
+404;Andorra
+405;Austria
+406;Bélgica
+407;Bulgaria
+409;Dinamarca
+410;España
+411;Finlandia
+412;Francia
+413;Grecia
+414;Hungría
+415;Irlanda
+416;Islandia
+417;Italia
+418;Liechtenstein
+419;Luxemburgo
+420;Malta
+421;Mónaco
+422;Noruega
+423;Países Bajos
+424;Polonia
+425;Portugal
+426;Reino Unido
+427;Rumania
+428;San Marino
+429;Suecia
+430;Suiza
+431;Vaticano(santa sede)
+433;Pos.brit.(europa)
+435;Chipre
+436;Turquía
+438;Alemania
+439;Bielorrusia
+440;Estonia
+441;Letonia
+442;Lituania
+443;Moldavia
+444;Rusia
+445;Ucrania
+446;Bosnia Herzegovina
+447;Croacia
+448;Eslovaquia
+449;Eslovenia
+450;Macedonia
+451;República Checa
+453;Montenegro
+454;Serbia
+497;Resto Europa
+498;Indet.(europa)
+501;Australia
+503;Nauru
+504;Nueva Zelandia
+505;Vanatu
+506;Samoa Occidental
+507;Territorio Vinculados A Australia
+508;Territorios Vinculados Al R. Unido
+509;Territorios Vinculados A Francia
+510;Ter Vinculados A Nueva. Zelanda
+511;Ter. Vinculados A Estados Unidos
+512;fiji, Islas
+513;Papua Nueva Guinea
+514;kiribati, Islas
+515;Micronesia,est.feder
+516;Palau
+517;Tuvalu
+518;salomon,islas
+519;Tonga
+520;marshall,islas
+521;marianas,islas
+597;Resto Oceania
+598;Indet.(oceania)
+652;Anguila (Territorio No Autonomo del R. unido)
+653;Aruba (Territorio de Paises bajos)
+654;Isla de Cook (Territorio Autonomo Asociado A Nueva zelanda)
+655;Patau
+656;Polinesia Francesa (Territorio de Ultramar de francia)
+659;Antillas Holandesas (Territorio de Paises bajos)
+662;Ascencion
+663;Bermudas (Territorio No Autonomo del R. unido)
+664;Campione Ditalia
+665;Colonia de Gibraltar
+666;Groenlandia
+667;Guam (Territorio No Autonomo de los Estados unidos)
+668;Hong Kong (Territorio de china)
+669;Islas Azores
+670;Islas del Canal (guernesey, jersey, alderney, G.stark, L.sark, etc)
+671;Islas Caiman (Territorio No Autonomo del R unido)
+672;Isla Christmas
+673;Isla de Cocos O Keeling
+676;Isla de Man (Territorio del Reino unido)
+677;Isla de Norfolk (Territorio del Reino unido)
+678;Islas Turcas y Caicos (Territorio No Autonomo del Reino unido)
+679;Islas Pacifico
+680;Islas de San Pedro y Miguelon
+681;Isla Qeshm
+682;Islas Virgenes Britanicas (Territorio No Autonomo del Reino unido)
+683;Islas Virgenes de Estados Unidos de America
+684;Labuam
+685;Madeira (Territorio de portugal)
+686;Monserrat (Territorio No Autonomo del Reino unido)
+687;Niue
+690;Pitcairn
+693;Regimen Aplicable A las Sa Financieras (ley 11073 de la rou)
+694;Santa Elena
+695;Samoa Americana
+696;Archipielago de Svbalbard
+697;Tristan Da Cunha
+698;Trieste (italia)
+699;Tokelau
+700;Zona Libre de Ostrava (ciudad de la Antigua checoslovaquia)
+997;Resto Continente
+998;Indet.(continente)
