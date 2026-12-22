@@ -259,9 +259,11 @@ export async function GET(
     ),
   ]);
 
-  if (actuales.error) erroresBcra.push(`Deudas actuales: ${actuales.error}`);
-  if (historicas.error) erroresBcra.push(`Histórico: ${historicas.error}`);
-  if (cheques.error) erroresBcra.push(`Cheques rechazados: ${cheques.error}`);
+  // "No se encontró datos" es la respuesta normal del BCRA cuando el CUIT no tiene registros: no es un aviso.
+  const sinDatos = (e: string) => /no se encontr/i.test(e);
+  if (actuales.error && !sinDatos(actuales.error)) erroresBcra.push(`Deudas actuales: ${actuales.error}`);
+  if (historicas.error && !sinDatos(historicas.error)) erroresBcra.push(`Histórico: ${historicas.error}`);
+  if (cheques.error && !sinDatos(cheques.error)) erroresBcra.push(`Cheques rechazados: ${cheques.error}`);
 
   let arca: ArcaDatos | null = null;
   let arcaError: string | null = null;
@@ -269,6 +271,7 @@ export async function GET(
   let padron13Error: string | null = null;
   let apoc: ApocDatos | null = null;
   let apocError: string | null = null;
+  let arcaActualizado: ConsultaCompleta["arcaActualizado"] = null;
 
   // Fuente de los datos de ARCA: la base propia del VPS (archivos públicos de ARCA y del Registro
   // Nacional de Sociedades). ARCANUM queda solo si se pide con RADAR_FUENTE_ARCA=arcanum.
@@ -277,7 +280,8 @@ export async function GET(
 
   if (db) {
     try {
-      ({ arca, arcaError, padron13, padron13Error, apoc, apocError } = await datosArcaPropios(db, cuit));
+      ({ arca, arcaError, padron13, padron13Error, apoc, apocError, actualizado: arcaActualizado } =
+        await datosArcaPropios(db, cuit));
     } catch (e) {
       console.error("[consulta] base propia de ARCA:", e);
       arcaError = "no se pudo leer la base de datos de ARCA. Probá de nuevo en un rato.";
@@ -360,6 +364,7 @@ export async function GET(
     padron13Error,
     apoc,
     apocError,
+    arcaActualizado,
   };
 
   return NextResponse.json(respuesta);

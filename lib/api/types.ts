@@ -131,5 +131,7 @@ export type ConsultaCompleta = {
   padron13Error: string | null;
   apoc: ApocDatos | null;
   apocError: string | null;
+  // Fechas (dd/mm/aaaa) de la última actualización de cada archivo público de la base propia.
+  arcaActualizado?: { padron: string | null; sociedades: string | null; apocrifos: string | null } | null;
 };
 

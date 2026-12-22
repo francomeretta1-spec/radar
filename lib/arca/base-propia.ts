@@ -43,10 +43,13 @@ export type DatosArcaPropios = {
   padron13Error: string | null;
   apoc: ApocDatos | null;
   apocError: string | null;
+  actualizado: { padron: string | null; sociedades: string | null; apocrifos: string | null };
 };
 
+const FECHA = "to_char(max(cargado_en) at time zone 'America/Argentina/Buenos_Aires', 'DD/MM/YYYY')";
+
 export async function datosArcaPropios(db: Pool, cuit: string): Promise<DatosArcaPropios> {
-  const [padron, sociedad, actividades, apocrifo] = await Promise.all([
+  const [padron, sociedad, actividades, apocrifo, fechas] = await Promise.all([
     db.query<FilaPadron>("select * from arca_padron where cuit = $1", [cuit]),
     db.query<FilaSociedad>("select *, to_char(fecha_contrato, 'YYYY-MM-DD') as fecha_contrato from arca_sociedad where cuit = $1", [cuit]),
     db.query<{ codigo: string; descripcion: string | null; orden: number }>(
@@ -54,7 +57,11 @@ export async function datosArcaPropios(db: Pool, cuit: string): Promise<DatosArc
     db.query<FilaApoc>(
       "select to_char(fecha_condicion, 'YYYY-MM-DD') fecha_condicion, to_char(fecha_publicacion, 'YYYY-MM-DD') fecha_publicacion, descripcion from arca_apocrifos where cuit = $1",
       [cuit]),
+    db.query<{ padron: string | null; sociedades: string | null; apocrifos: string | null }>(
+      `select (select ${FECHA} from comex_padron_carga) padron, (select ${FECHA} from arca_sociedades_carga) sociedades,
+              (select ${FECHA} from arca_apocrifos_carga) apocrifos`),
   ]);
+  const actualizado = fechas.rows[0] ?? { padron: null, sociedades: null, apocrifos: null };
   const p = padron.rows[0];
   const s = sociedad.rows[0];
   const a = apocrifo.rows[0];
@@ -67,7 +74,7 @@ export async function datosArcaPropios(db: Pool, cuit: string): Promise<DatosArc
   if (!p && !s) {
     return {
       arca: null, arcaError: "el CUIT no figura en el padrón público de ARCA",
-      padron13: null, padron13Error: null, apoc, apocError: null,
+      padron13: null, padron13Error: null, apoc, apocError: null, actualizado,
     };
   }
 
@@ -118,5 +125,5 @@ export async function datosArcaPropios(db: Pool, cuit: string): Promise<DatosArc
     ? { ok: true, alcance: "rns", cuit, datos: { persona: { fechaContratoSocial: s.fecha_contrato ? `${s.fecha_contrato}T12:00:00` : undefined, formaJuridica: s.tipo_societario ?? undefined } } }
     : null;
 
-  return { arca, arcaError: null, padron13, padron13Error: null, apoc, apocError: null };
+  return { arca, arcaError: null, padron13, padron13Error: null, apoc, apocError: null, actualizado };
 }

@@ -1,3 +1,4 @@
+import { textoFuentes } from "@/lib/fuentes";
 import {
   Document,
   Page,
@@ -1125,9 +1126,7 @@ export function InformeRadarPDF({ data }: { data: ConsultaCompleta }) {
 
         <View style={{ marginTop: 8 }}>
           <Text style={styles.warningBox}>
-            Información obtenida de la API pública del BCRA (Central de Deudores del
-            Sistema Financiero) y del padrón de ARCA vía gateway propio. Este informe es
-            de carácter orientativo y no implica juicio de valor sobre la solvencia del
+            {textoFuentes(data)} Este informe es de carácter orientativo y no implica juicio de valor sobre la solvencia del
             consultado. Verificar siempre contra las fuentes oficiales antes de tomar
             decisiones.
           </Text>

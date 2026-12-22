@@ -41,11 +41,7 @@ export function PieLegal() {
 
         <div className="mt-4 pt-4 border-t border-(--border) flex flex-col sm:flex-row sm:justify-between gap-2 text-xs text-(--fg-faint)">
           <p>© {new Date().getFullYear()} {identificacionResponsable()}. Todos los derechos reservados.</p>
-          <p className="flex flex-wrap gap-x-2">
-            <Link href="/terminos" className={enlace}>Términos y condiciones</Link><span>|</span>
-            <Link href="/privacidad" className={enlace}>Política de privacidad</Link>
-            {r.email && <><span>|</span><a href={`mailto:${r.email}`} className={enlace}>Contacto</a></>}
-          </p>
+          {r.email && <a href={`mailto:${r.email}`} className={enlace}>Contacto</a>}
         </div>
       </div>
     </footer>

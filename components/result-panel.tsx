@@ -1,5 +1,6 @@
 "use client";
 
+import { textoFuentes } from "@/lib/fuentes";
 import { usePDF } from "@react-pdf/renderer";
 import { Download } from "lucide-react";
 import type { ConsultaCompleta } from "@/lib/api/types";
@@ -810,8 +811,7 @@ export function ResultPanel({ data, ejemplo }: { data: ConsultaCompleta; ejemplo
       )}
 
       <p className="text-xs text-(--fg-faint)">
-        Fuente: ARCA y BCRA, consultados el {new Date().toLocaleDateString("es-AR")}. Radar no garantiza la exactitud de
-        los datos ni reemplaza el análisis propio.
+        {textoFuentes(data)} Radar no garantiza la exactitud de los datos ni reemplaza el análisis propio.
       </p>
     </div>
   );
