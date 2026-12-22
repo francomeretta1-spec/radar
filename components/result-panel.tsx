@@ -301,10 +301,10 @@ export function ResultPanel({ data, ejemplo }: { data: ConsultaCompleta; ejemplo
         <div className="grid sm:grid-cols-3 gap-4">
           <Card eyebrow="BCRA · Endeudamiento total" className="!p-4">
             <p className="font-display text-xl font-semibold text-(--fg) break-words leading-tight">
-              {entidadesActuales.length > 0 ? formatoMiles(endeudamientoTotal) : "Sin datos"}
+              {bcra.deudasActuales ? formatoMiles(endeudamientoTotal) : "Sin datos"}
             </p>
             <p className="text-xs text-(--fg-muted) mt-1">
-              Sistema financiero, último período informado por cada entidad informado
+              Sistema financiero, último período informado por cada entidad
             </p>
           </Card>
           <Card eyebrow="BCRA · Entidades" className="!p-4">
@@ -370,20 +370,22 @@ export function ResultPanel({ data, ejemplo }: { data: ConsultaCompleta; ejemplo
                 </p>
               </div>
             )}
-            <div className="sm:col-span-2">
-              <p className="text-(--fg-faint) text-xs mb-0.5">Domicilio fiscal</p>
-              <p className="text-(--fg) font-medium">
-                {arca.datos.datosGenerales?.domicilioFiscal
-                  ? decodeHtmlEntities(
-                      `${arca.datos.datosGenerales.domicilioFiscal.direccion ?? ""}, ${
-                        arca.datos.datosGenerales.domicilioFiscal.localidad ?? ""
-                      } (${arca.datos.datosGenerales.domicilioFiscal.codPostal ?? ""}), ${
-                        arca.datos.datosGenerales.domicilioFiscal.descripcionProvincia ?? ""
-                      }`
-                    )
-                  : "—"}
-              </p>
-            </div>
+            {arca.datos.datosGenerales?.domicilioFiscal && (
+              <div className="sm:col-span-2">
+                <p className="text-(--fg-faint) text-xs mb-0.5">Domicilio fiscal</p>
+                <p className="text-(--fg) font-medium">
+                  {arca.datos.datosGenerales?.domicilioFiscal
+                    ? decodeHtmlEntities(
+                        `${arca.datos.datosGenerales.domicilioFiscal.direccion ?? ""}, ${
+                          arca.datos.datosGenerales.domicilioFiscal.localidad ?? ""
+                        } (${arca.datos.datosGenerales.domicilioFiscal.codPostal ?? ""}), ${
+                          arca.datos.datosGenerales.domicilioFiscal.descripcionProvincia ?? ""
+                        }`
+                      )
+                    : null}
+                </p>
+              </div>
+            )}
             {arca.datos.datosMonotributo?.categoriaMonotributo && (
               <div>
                 <p className="text-(--fg-faint) text-xs mb-0.5">Monotributo</p>

@@ -543,7 +543,7 @@ export function InformeRadarPDF({ data }: { data: ConsultaCompleta }) {
           <View style={styles.statCard}>
             <Text style={styles.eyebrow}>BCRA · Endeudamiento total</Text>
             <Text style={styles.statValue}>
-              {entidadesActuales.length > 0 ? formatoMiles(endeudamientoTotal) : "Sin datos"}
+              {bcra.deudasActuales ? formatoMiles(endeudamientoTotal) : "Sin datos"}
             </Text>
             <Text style={styles.statLabel}>Sistema financiero, último período por entidad</Text>
           </View>
@@ -608,20 +608,22 @@ export function InformeRadarPDF({ data }: { data: ConsultaCompleta }) {
                       <Text style={styles.fieldValue}>Mes {mesCierre.padStart(2, "0")}</Text>
                     </View>
                   )}
-                  <View style={styles.fieldFull}>
-                    <Text style={styles.fieldLabel}>Domicilio fiscal</Text>
-                    <Text style={styles.fieldValue}>
-                      {arca.datos.datosGenerales?.domicilioFiscal
-                        ? decodeHtmlEntities(
-                            `${arca.datos.datosGenerales.domicilioFiscal.direccion ?? ""}, ${
-                              arca.datos.datosGenerales.domicilioFiscal.localidad ?? ""
-                            } (${arca.datos.datosGenerales.domicilioFiscal.codPostal ?? ""}), ${
-                              arca.datos.datosGenerales.domicilioFiscal.descripcionProvincia ?? ""
-                            }`
-                          )
-                        : "—"}
-                    </Text>
-                  </View>
+                  {arca.datos.datosGenerales?.domicilioFiscal && (
+                    <View style={styles.fieldFull}>
+                      <Text style={styles.fieldLabel}>Domicilio fiscal</Text>
+                      <Text style={styles.fieldValue}>
+                        {arca.datos.datosGenerales?.domicilioFiscal
+                          ? decodeHtmlEntities(
+                              `${arca.datos.datosGenerales.domicilioFiscal.direccion ?? ""}, ${
+                                arca.datos.datosGenerales.domicilioFiscal.localidad ?? ""
+                              } (${arca.datos.datosGenerales.domicilioFiscal.codPostal ?? ""}), ${
+                                arca.datos.datosGenerales.domicilioFiscal.descripcionProvincia ?? ""
+                              }`
+                            )
+                          : null}
+                      </Text>
+                    </View>
+                  )}
                   {arca.datos.datosMonotributo?.categoriaMonotributo && (
                     <View style={styles.field}>
                       <Text style={styles.fieldLabel}>Monotributo</Text>
